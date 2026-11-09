@@ -23,9 +23,9 @@ Control scale: **0** none, **1** read-only, **2** presets/selection,
 | Platform profiles (4 EC curves) | 3 | `/sys/firmware/acpi/platform_profile`; GNOME shows 3 |
 | PL1 ceiling | 4 | RAPL MSR + MMIO, DTT ceilings, thermal guard |
 | Fan speed | 0 | no `_FSL`; `cooling_device1` writes return `EIO` |
-| Fan RPM | 1 | `acpi_fan` hwmon, 0/3510/3810/4420/4730 |
+| Fan RPM | 1 | `acpi_fan` hwmon, ACPI levels 0/3500/3810/4420/4730 (hwmon reads ≈3510/3820) |
 | Temperatures | 1 | `SNS1-3`, `TCPU`, `x86_pkg_temp`, 10 zones |
-| Battery charge limit | 3 | `charge_control_end_threshold` (currently 90) |
+| Battery charge limit | 3 | `charge_control_end_threshold` (e.g. 90) |
 | USB charging / lid power / block recording | 3 | `/sys/class/firmware-attributes/samsung-galaxybook/` |
 | Keyboard backlight | 3 | 0-3 |
 | Display brightness | 3 | `intel_backlight` |

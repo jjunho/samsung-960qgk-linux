@@ -32,7 +32,7 @@ active unless stated. `SNS1` is the chassis sensor that tracks the CPU side.
 |---|---|
 | Idle, balanced | 0 RPM |
 | First ramp under load | after ~15–20 s |
-| Levels seen | 3510, 3820 RPM |
+| Levels seen (hwmon) | 3510, 3820 RPM |
 | ACPI levels | 3500 / 3810 / 4420 / 4730 RPM |
 
 ## Audio

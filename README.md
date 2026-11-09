@@ -16,6 +16,7 @@ place.
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `vendor/samsung/icc/` + `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto) attached to the panel via colord | working |
+| `scripts/install-user.sh` + `scripts/audio-route.sh` | per-user setup: ICC attach and a supervisor that keeps `easyeffects_sink` as the default output | working |
 | `vendor/samsung/dtt/` + `scripts/extract-dtt.py` | decompressed Intel DTT DataVault and policy table of this exact machine | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
@@ -41,12 +42,19 @@ Install this project:
 git clone https://github.com/jjunho/samsung-960qgk-linux ~/samsung-960qgk-linux
 cd ~/samsung-960qgk-linux
 sudo ./install.sh            # thermal governor + samsung-mode
-./scripts/install-user.sh    # ICC profiles + EasyEffects audio route unit
+./scripts/install-user.sh    # ICC profiles + EasyEffects route supervisor
 ./verify.sh
 ```
 
+EasyEffects must run in service mode (it does by default after login); the
+route supervisor re-applies `easyeffects_sink` as the default whenever the sink
+appears or comes back, and leaves an explicit sink choice alone while the sink
+exists.
+
 `install.sh` and `install-user.sh` are idempotent. `uninstall.sh` removes the
-service and CLI but leaves colord profiles alone.
+service, the CLI and the per-user audio supervisor, hands PL1 back to the EC
+and leaves colord profiles alone. `verify.sh` exits non-zero when the model,
+the governor service or the display profile is missing.
 
 ## Thermal governor
 
@@ -58,7 +66,8 @@ applies no skin-temperature policy for this model. The governor:
    `balanced` 28 W, `performance` 34 W;
 2. decreases the ceiling when `SNS1..SNS3` reach 45/47/49 °C or the package
    reaches 96 °C;
-3. restores it (+2 W / 4 s) when the chassis cools or the CPU is idle.
+3. restores it (+2 W / 4 s) when the chassis is at or below 44 °C, or idle at
+   or below 46 °C and not warming.
 
 Measurements, policy table and rationale: [docs/power-thermal.md](docs/power-thermal.md).
 
