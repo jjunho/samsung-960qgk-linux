@@ -15,9 +15,9 @@ place.
 |---|---|---|
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
-| `vendor/samsung/icc/` + `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto) attached to the panel via colord | working |
+| `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
 | `scripts/install-user.sh` + `scripts/audio-route.sh` | per-user setup: ICC attach and a supervisor that keeps `easyeffects_sink` as the default output | working |
-| `vendor/samsung/dtt/` + `scripts/extract-dtt.py` | decompressed Intel DTT DataVault and policy table of this exact machine | reference |
+| `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
 Audio and camera already work through upstream kernels plus the community
@@ -95,12 +95,27 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 
 ## Vendor data
 
-`vendor/samsung/icc/` and `vendor/samsung/dtt/` contain data extracted from a
-device the author owns: Samsung display profiles and the firmware DTT table.
-They are kept here so a reinstall does not lose them. Do not redistribute them
-as your own; they remain Samsung/Intel property.
+The display profiles and the DTT DataVault are machine-specific Samsung/Intel
+data. They are **not** part of this repository: the files stay on the machine
+that owns them and are ignored by git.
+
+To recreate them on your own unit, mount its Windows partition read-only and
+run the extractor:
+
+```bash
+udisksctl mount -b /dev/nvme0n1pX --options ro
+sudo ./scripts/extract-windows.sh /path/to/windows/mount
+```
+
+It copies `Windows/System32/spool/drivers/color/SDC4187*.icm` into
+`vendor/samsung/icc/` and dumps the Intel DTT DataVault of this model into
+`vendor/samsung/dtt/`, then decompresses the ESIF `dptf` table. The profiles
+feed `scripts/install-icc.sh`; the DTT table is the evidence for the PL1
+ceilings in `scripts/samsung-thermal-guard.sh`.
+
+The files remain Samsung/Intel property; do not redistribute them.
 
 ## License
 
-Code and documentation: MIT (see `LICENSE`). Vendor data is excluded from that
-license.
+Code and documentation: MIT (see `LICENSE`). Vendor data referenced by the
+scripts is not part of this repository and is not licensed here.

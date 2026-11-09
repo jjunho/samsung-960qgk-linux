@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# machine-specific vendor data, recreated with scripts/extract-windows.sh
+vendor/samsung/icc/*.icm
+vendor/samsung/dtt/*.bin
+vendor/samsung/dtt/dptf_strings.txt

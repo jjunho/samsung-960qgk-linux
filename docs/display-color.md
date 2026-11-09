@@ -12,8 +12,9 @@ extracted from this machine's Windows partition:
 | `SDC4187S.icm` | Samsung AMOLED sRGB Profile |
 | `SDC4187Settings.icm` | Samsung Settings Auto mode |
 
-They are stored in `vendor/samsung/icc/` and can be re-extracted with
-`scripts/extract-windows.sh <windows-mount>`.
+The profiles are not distributed with this repository. Extract them from your
+own unit's Windows partition with `scripts/extract-windows.sh <windows-mount>`;
+they land in `vendor/samsung/icc/` (ignored by git).
 
 ## Install
 
