@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# Route audio through EasyEffects once its virtual sink exists.
+# Keep the EasyEffects virtual sink as the default output.
 #
 # EasyEffects is started at login, but WirePlumber can fall back to the raw
-# speaker sink before easyeffects_sink appears. This waits for it, points the
-# default sink at it, and re-applies whenever it comes back.
+# speaker sink before easyeffects_sink appears, and does so again whenever
+# EasyEffects restarts. This supervisor polls for the sink and applies the
+# default when it appears or comes back; a sink chosen explicitly while
+# easyeffects_sink exists is left alone.
 set -u
 
-SINK=easyeffects_sink
+SINK=${SINK:-easyeffects_sink}
+INTERVAL=${INTERVAL:-2}
 
-set_default() {
-	pactl set-default-sink "$SINK" 2>/dev/null || true
+sink_present() {
+	pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx "$SINK"
 }
 
-for _ in $(seq 1 60); do
-	if pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx "$SINK"; then
-		set_default
-		echo "default sink -> $SINK"
-		exit 0
+present=0
+while :; do
+	if sink_present; then
+		if [ "$present" -eq 0 ]; then
+			if pactl set-default-sink "$SINK" >/dev/null 2>&1; then
+				echo "default sink -> $SINK"
+				present=1
+			fi
+		fi
+	else
+		present=0
 	fi
-	sleep 1
+	sleep "$INTERVAL"
 done
-
-echo "$SINK did not appear; is EasyEffects running in service mode?" >&2
-exit 1

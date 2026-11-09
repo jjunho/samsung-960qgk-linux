@@ -38,10 +38,13 @@ pactl set-default-sink easyeffects_sink
 
 Verified with a test tone: `easyeffects_sink -> ee_soe_filter -> ... -> Speaker`.
 
-The EasyEffects sink is in the path and is re-applied at login by the user unit
-`samsung-audio-route.service` installed by `scripts/install-user.sh`. Without
-it, WirePlumber can fall back to the raw speaker sink before EasyEffects
-creates `easyeffects_sink`.
+The EasyEffects sink is in the path and is supervised by the user unit
+`samsung-audio-route.service` installed by `scripts/install-user.sh`. The
+supervisor applies `easyeffects_sink` when it appears (including after an
+EasyEffects restart) and re-applies it whenever the sink comes back; an
+explicit sink choice made while it exists is left alone. Without it,
+WirePlumber can fall back to the raw speaker sink before EasyEffects creates
+`easyeffects_sink`.
 
 The SOF DSP also exposes IIR/FIR/DRC byte controls
 (`Post Mixer Analog Playback IIR/FIR Eq bytes`, `DRC switch`) that remain at

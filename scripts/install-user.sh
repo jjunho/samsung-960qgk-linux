@@ -12,6 +12,6 @@ install -Dm644 "$ROOT/systemd/samsung-audio-route.service" "$HOME/.config/system
 
 systemctl --user daemon-reload
 systemctl --user enable samsung-audio-route.service
-systemctl --user restart samsung-audio-route.service || true
+systemctl --user restart samsung-audio-route.service
 
 echo "user setup done: ICC attached, audio route unit enabled"
