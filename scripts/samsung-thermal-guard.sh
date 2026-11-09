@@ -14,10 +14,17 @@
 # PL2 is a 2.44 ms burst window and is left to the EC.
 set -uo pipefail
 
-RAIL=/sys/class/powercap/intel-rapl:0
+# SYSFS_ROOT, DRY_RUN, INTERVAL and MAX_TICKS exist so the controller can be
+# exercised against a fake sysfs tree (tests/thermal-guard-test.sh).
+SYSFS=${SYSFS_ROOT:-/sys}
+DRY_RUN=${DRY_RUN:-0}
+INTERVAL=${INTERVAL:-2}
+MAX_TICKS=${MAX_TICKS:-0}
+
+RAIL="$SYSFS/class/powercap/intel-rapl:0"
 PL1="$RAIL/constraint_0_power_limit_uw"
-MMIO_PL1=/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
-PROFILE=/sys/firmware/acpi/platform_profile
+MMIO_PL1="$SYSFS/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw"
+PROFILE="$SYSFS/firmware/acpi/platform_profile"
 
 # PL1 ceilings from the Samsung/Intel DTT DataVault of this machine
 # (INTC1042:00, /shared/tables/dptf): High_Perf 34 W, Default 28 W,
@@ -55,7 +62,7 @@ profile_ceiling() {
 
 skin_max() {
 	local t max=0
-	for z in /sys/class/thermal/thermal_zone*/; do
+	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
 		case "$(cat "$z/type" 2>/dev/null)" in
 		SNS1 | SNS2 | SNS3) ;;
 		*) continue ;;
@@ -67,12 +74,19 @@ skin_max() {
 }
 
 cpu_temp() {
-	cat /sys/class/thermal/thermal_zone6/temp 2>/dev/null || echo 0
+	local z t
+	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
+		[ "$(cat "$z/type" 2>/dev/null)" = TCPU ] || continue
+		t=$(cat "$z/temp" 2>/dev/null) || continue
+		printf '%s\n' "$t"
+		return 0
+	done
+	echo 0
 }
 
 fan_rpm() {
 	local h
-	for h in /sys/class/hwmon/hwmon*; do
+	for h in "$SYSFS"/class/hwmon/hwmon*; do
 		[ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ] || continue
 		cat "$h/fan1_input" 2>/dev/null && return
 	done
@@ -88,9 +102,11 @@ prev_skin=""
 prev_busy=""
 prev_idle=""
 busy_pct=100
+ticks=0
 
 trap 'exit 0' TERM INT
 while :; do
+	ticks=$((ticks + 1))
 	profile=$(cat "$PROFILE" 2>/dev/null || echo balanced)
 	base=$(profile_ceiling)
 	# A profile change rewrites the EC limits: start again from its ceiling.
@@ -116,8 +132,8 @@ while :; do
 	[ -n "$prev_skin" ] || prev_skin=$skin
 	cpu=$(cpu_temp)
 	fan=$(fan_rpm)
-	cur=$(cat "$PL1" 2>/dev/null) || cur=0
-	cur_mmio=$(cat "$MMIO_PL1" 2>/dev/null) || cur_mmio=0
+	cur=$(cat "$PL1" 2>/dev/null) || cur=-1
+	cur_mmio=$(cat "$MMIO_PL1" 2>/dev/null) || cur_mmio=-1
 
 	# The EC may rewrite the limit on a profile or power-source change.
 	# The corrected ceiling is applied after the controller step below.
@@ -147,18 +163,36 @@ while :; do
 	[ "$cap" -gt "$base" ] && cap=$base
 
 	# Apply a changed ceiling (raise or lower). A limit below the ceiling that
-	# the EC set for its own protection is left alone.
-	if [ "$cur" -gt "$cap" ] || [ "$cur_mmio" -gt "$cap" ] || [ "$cap" -ne "$last_written" ]; then
-		printf '%s\n' "$cap" >"$PL1" 2>/dev/null || true
-		printf '%s\n' "$cap" >"$MMIO_PL1" 2>/dev/null || true
+	# the EC set for its own protection is left alone: raises are only written
+	# when neither rail sits below our previous value.
+	lowered=0
+	if [ "$cur" -ge 0 ] && [ "$cur" -lt "$last_written" ]; then
+		lowered=1
+	fi
+	if [ "$cur_mmio" -ge 0 ] && [ "$cur_mmio" -lt "$last_written" ]; then
+		lowered=1
+	fi
+	if [ "$cur" -gt "$cap" ] || [ "$cur_mmio" -gt "$cap" ] ||
+		{ [ "$cap" -ne "$last_written" ] && [ "$lowered" -eq 0 ]; }; then
+		if [ "$DRY_RUN" != 0 ]; then
+			log "$(date '+%F %T') dry-run: would set PL1 to $cap"
+		else
+			printf '%s\n' "$cap" >"$PL1" 2>/dev/null || true
+			printf '%s\n' "$cap" >"$MMIO_PL1" 2>/dev/null || true
+		fi
 		last_written=$cap
 	fi
 
-	state="profile=$profile base=$base cap=$cap skin=$skin cpu=$cpu rpm=$fan"
-	if [ "$state" != "$last_logged" ]; then
-		log "$(date '+%F %T') $state"
-		last_logged=$state
+	# Log only transitions of profile or cap: temperatures fluctuate every tick
+	# and would otherwise fill the journal.
+	key="$profile $cap"
+	if [ "$key" != "$last_logged" ]; then
+		log "$(date '+%F %T') profile=$profile base=$base cap=$cap skin=$skin cpu=$cpu rpm=$fan"
+		last_logged=$key
 	fi
 
-	sleep 2
+	if [ "$MAX_TICKS" -gt 0 ] && [ "$ticks" -ge "$MAX_TICKS" ]; then
+		break
+	fi
+	sleep "$INTERVAL"
 done

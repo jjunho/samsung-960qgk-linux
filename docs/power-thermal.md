@@ -14,7 +14,7 @@
 
 | Policy | PL1 min | PL1 max | PL2 | PL4 | PSVT |
 |---|---|---|---|---|---|
-| High_Perf / High_HOT | 23 W | 34 W | — | — | high |
+| High_Perf (plus High_HOT TccOffset) | 23 W | 34 W | — | — | high |
 | Op_Auto_Perf | 20 W | 32 W | — | — | optimize |
 | Default | 18 W | 28 W | — | — | optimize |
 | Quiet | 15 W | 25 W | — | — | quiet |
@@ -35,11 +35,15 @@ Every 2 s:
 2. reset the working cap to the ceiling on profile change;
 3. cut the cap: -6 W at 49 °C or TCPU 96 °C, -3 W at 47 °C, -1 W at 45 °C
    (only while busy or warming);
-4. restore +2 W every 4 s when below 44 °C, or while idle and not warming;
+4. restore +2 W every 4 s when the skin is at or below 44 °C, or while idle
+   with the skin at or below 46 °C and not rising;
 5. floor 10 W, then write the cap to `intel-rapl:0` and
    `intel-rapl-mmio:0` constraint 0.
 
-A limit lower than the cap set by the EC for its own protection is left alone.
+A limit lower than the cap set by the EC for its own protection is left alone:
+raises are skipped while a rail sits below the last value the governor wrote.
+The daemon logs only when the platform profile or the cap changes, so the
+journal is not filled by fluctuating sensor readings.
 
 ## Measured behaviour
 
