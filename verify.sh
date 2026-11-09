@@ -1,18 +1,47 @@
 #!/usr/bin/env bash
 # Print the current state of everything this project manages.
+# Exits non-zero when a required piece is missing.
 set -uo pipefail
 
+rc=0
+
 echo "== identity"
+BOARD=$(cat /sys/class/dmi/id/board_name 2>/dev/null)
 printf 'model   : %s %s\n' "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" "$(cat /sys/class/dmi/id/product_name 2>/dev/null)"
-printf 'board   : %s\n' "$(cat /sys/class/dmi/id/board_name 2>/dev/null)"
+printf 'board   : %s\n' "$BOARD"
 printf 'kernel  : %s\n' "$(uname -r)"
+case "$BOARD" in
+NT960QGK*) ;;
+*)
+	echo "unexpected board '$BOARD', expected NT960QGK*" >&2
+	rc=1
+	;;
+esac
 
 echo "== power"
 printf 'profile : %s\n' "$(cat /sys/firmware/acpi/platform_profile 2>/dev/null)"
 command -v powerprofilesctl >/dev/null && printf 'ppd     : %s\n' "$(powerprofilesctl get 2>/dev/null)"
-printf 'PL1 msr : %s W\n' "$(( $(cat /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))"
-printf 'PL1 mmio: %s W\n' "$(( $(cat /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))"
-printf 'service : %s (%s)\n' "$(systemctl is-active samsung-thermal-guard 2>/dev/null)" "$(systemctl is-enabled samsung-thermal-guard 2>/dev/null)"
+for rail in intel-rapl:0 intel-rapl-mmio:0; do
+	value=$(cat "/sys/class/powercap/$rail/constraint_0_power_limit_uw" 2>/dev/null) || value=""
+	if [ "$rail" = intel-rapl:0 ]; then
+		label=msr
+	else
+		label=mmio
+	fi
+	if [ -n "$value" ]; then
+		printf 'PL1 %-4s: %s W\n' "$label" "$((value / 1000000))"
+	else
+		echo "PL1 $label: unreadable (/sys/class/powercap/$rail)" >&2
+		rc=1
+	fi
+done
+svc_active=$(systemctl is-active samsung-thermal-guard 2>/dev/null)
+svc_enabled=$(systemctl is-enabled samsung-thermal-guard 2>/dev/null)
+printf 'service : %s (%s)\n' "$svc_active" "$svc_enabled"
+if [ "$svc_active" != active ]; then
+	echo "samsung-thermal-guard is not active" >&2
+	rc=1
+fi
 
 echo "== thermal"
 for z in /sys/class/thermal/thermal_zone*/; do
@@ -25,10 +54,25 @@ done
 
 echo "== audio"
 lsmod | grep -q max98390 && echo "max98390 DKMS: loaded" || echo "max98390 DKMS: not loaded"
-command -v pactl >/dev/null && printf 'default sink: %s\n' "$(pactl get-default-sink 2>/dev/null)"
+sink=$(pactl get-default-sink 2>/dev/null)
+printf 'default sink: %s\n' "$sink"
+if [ "$sink" != easyeffects_sink ]; then
+	echo "warning: default sink is not easyeffects_sink (is samsung-audio-route running?)" >&2
+fi
 
 echo "== display"
-DEV=$(colormgr get-devices 2>/dev/null | sed -n 's/^Caminho do Objeto:\(\/org\/freedesktop\/ColorManager\/devices\/xrandr_Samsung[^ ]*\)/\1/p' | head -1)
+DEV=$(LC_ALL=C colormgr get-devices 2>/dev/null | sed -n 's/^Object Path:[[:space:]]*\(\/org\/freedesktop\/ColorManager\/devices\/xrandr_Samsung[^[:space:]]*\)/\1/p' | head -1)
 if [ -n "$DEV" ]; then
-	colormgr device-get-default-profile "$DEV" 2>/dev/null | sed -n 's/^Título: */icc default : /p'
+	default_profile=$(LC_ALL=C colormgr device-get-default-profile "$DEV" 2>/dev/null | sed -n 's/^Title:[[:space:]]*//p' | head -1)
+	if [ -n "$default_profile" ]; then
+		printf 'icc default : %s\n' "$default_profile"
+	else
+		echo "icc default : (none)" >&2
+		rc=1
+	fi
+else
+	echo "Samsung panel not found in colord" >&2
+	rc=1
 fi
+
+exit "$rc"
