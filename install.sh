@@ -14,7 +14,8 @@ install -Dm755 "$ROOT/scripts/samsung-mode" /usr/local/bin/samsung-mode
 install -Dm644 "$ROOT/systemd/samsung-thermal-guard.service" /etc/systemd/system/samsung-thermal-guard.service
 
 systemctl daemon-reload
-systemctl enable --now samsung-thermal-guard.service
+systemctl enable samsung-thermal-guard.service
+systemctl restart samsung-thermal-guard.service
 
 echo "installed:"
 echo "  /usr/local/sbin/samsung-thermal-guard.sh"
