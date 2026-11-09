@@ -38,7 +38,7 @@ Speaker amps (MAX98390) and the IPU6 camera need the community DKMS fixes:
 Install this project:
 
 ```bash
-git clone <this-repo> ~/samsung-960qgk-linux
+git clone https://github.com/jjunho/samsung-960qgk-linux ~/samsung-960qgk-linux
 cd ~/samsung-960qgk-linux
 sudo ./install.sh            # thermal governor + samsung-mode
 ./scripts/install-user.sh    # ICC profiles + EasyEffects audio route unit
