@@ -1,0 +1,97 @@
+# Samsung Galaxy Book4 Pro 360 (NT960QGK) on Linux
+
+Linux fixes and reverse-engineering notes for the Samsung Galaxy Book4 Pro 360
+`NT960QGK-KC71G` (Intel Core Ultra 7 155H, Meteor Lake, 14 GiB, Intel Arc,
+Realtek ALC298 + 4x MAX98390, Samsung SDC4187 OLED). Verified on Ubuntu 26.04,
+kernel 7.0.0-38.
+
+The goal is not to replace the distribution packages: it is to keep the
+device-specific pieces that Samsung ships only for Windows in one reproducible
+place.
+
+## What is here
+
+| Area | What it does | Status |
+|---|---|---|
+| `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
+| `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
+| `vendor/samsung/icc/` + `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto) attached to the panel via colord | working |
+| `vendor/samsung/dtt/` + `scripts/extract-dtt.py` | decompressed Intel DTT DataVault and policy table of this exact machine | reference |
+| `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
+
+Audio and camera already work through upstream kernels plus the community
+DKMS packages this machine needs; see [docs/audio.md](docs/audio.md).
+
+## Quick start (fresh distribution)
+
+Prerequisites (Ubuntu 26.04 or a distro with kernel >= 7.0 and the
+`samsung-galaxybook` platform driver):
+
+```bash
+sudo apt install power-profiles-daemon colord python3 easyeffects iio-sensor-proxy
+```
+
+Speaker amps (MAX98390) and the IPU6 camera need the community DKMS fixes:
+
+- https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes
+
+Install this project:
+
+```bash
+git clone <this-repo> ~/samsung-960qgk-linux
+cd ~/samsung-960qgk-linux
+sudo ./install.sh            # thermal governor + samsung-mode
+./scripts/install-user.sh    # ICC profiles + EasyEffects audio route unit
+./verify.sh
+```
+
+`install.sh` and `install-user.sh` are idempotent. `uninstall.sh` removes the
+service and CLI but leaves colord profiles alone.
+
+## Thermal governor
+
+The EC programs PL1 = 200 W in the performance profile and the Linux kernel
+applies no skin-temperature policy for this model. The governor:
+
+1. clamps PL1 to Samsung's DTT ceilings on **both** RAPL interfaces
+   (the PCU enforces `min(MSR, MMIO)`): `low-power` 15 W, `quiet` 25 W,
+   `balanced` 28 W, `performance` 34 W;
+2. decreases the ceiling when `SNS1..SNS3` reach 45/47/49 °C or the package
+   reaches 96 °C;
+3. restores it (+2 W / 4 s) when the chassis cools or the CPU is idle.
+
+Measurements, policy table and rationale: [docs/power-thermal.md](docs/power-thermal.md).
+
+```bash
+samsung-mode status
+samsung-mode performance|balanced|quiet|silent
+journalctl -u samsung-thermal-guard -f
+```
+
+## Display colour
+
+The Windows `ColorEngine` applies `SDC4187*.icm` profiles that are not shipped
+by any Linux package. They were extracted from this machine's Windows
+partition and are attached to the internal panel through colord. Switch modes
+in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
+
+## Reverse-engineering notes
+
+- Fans: the EC is autonomous, there is no `_FSL`, no driver IOCTL and the
+  `IMOK(0x0E)` EC command does not change fan speed. Linux reads RPM and can
+  select the four EC fan curves only. [docs/fans.md](docs/fans.md)
+- Windows-only gaps (DTT, ColorEngine DPST/HDR+, Dolby APO/DSM, Samsung
+  Update): [docs/windows-gaps.md](docs/windows-gaps.md)
+- Raw measurements from the sessions: [docs/measurements.md](docs/measurements.md)
+
+## Vendor data
+
+`vendor/samsung/icc/` and `vendor/samsung/dtt/` contain data extracted from a
+device the author owns: Samsung display profiles and the firmware DTT table.
+They are kept here so a reinstall does not lose them. Do not redistribute them
+as your own; they remain Samsung/Intel property.
+
+## License
+
+Code and documentation: MIT (see `LICENSE`). Vendor data is excluded from that
+license.

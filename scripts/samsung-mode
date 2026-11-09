@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Samsung Galaxy Book4 Pro 360 (NT960QGK): control the four EC performance modes.
+#
+# The firmware exposes 4 profiles via /sys/firmware/acpi/platform_profile:
+#   low-power (fan off), quiet (low noise), balanced (optimized), performance.
+# power-profiles-daemon/GNOME only expose 3 of them (power-saver/balanced/performance);
+# "quiet" has no ppd mapping and needs a direct sysfs write.
+set -euo pipefail
+
+PROFILE=/sys/firmware/acpi/platform_profile
+
+usage() {
+	cat <<'EOF'
+usage: samsung-mode <mode>
+
+  silent | low-power   EC fan-off mode (lowest power)      -> ppd power-saver
+  quiet                EC low-noise mode (not in GNOME)    -> direct sysfs write
+  balanced             EC optimized mode                   -> ppd balanced
+  performance | max    EC performance / max fan curve        -> ppd performance
+  status               show current mode and ppd profile
+EOF
+}
+
+write_profile() {
+	local value=$1
+	if [ -w "$PROFILE" ]; then
+		printf '%s\n' "$value" >"$PROFILE"
+	elif sudo -n true 2>/dev/null; then
+		sudo -n sh -c "printf '%s\\n' '$value' >'$PROFILE'"
+	else
+		pkexec sh -c "printf '%s\\n' '$value' >'$PROFILE'"
+	fi
+}
+
+case "${1:-status}" in
+silent | low-power)
+	powerprofilesctl set power-saver
+	;;
+quiet)
+	write_profile quiet
+	;;
+balanced)
+	powerprofilesctl set balanced
+	;;
+performance | max)
+	powerprofilesctl set performance
+	;;
+status)
+	printf 'platform_profile = %s\n' "$(cat "$PROFILE")"
+	printf 'power-profiles-daemon = %s\n' "$(powerprofilesctl get)"
+	for h in /sys/class/hwmon/hwmon*; do
+		[ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ] || continue
+		printf 'fan = %s RPM\n' "$(cat "$h/fan1_input" 2>/dev/null)"
+	done
+	;;
+-h | --help | help)
+	usage
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

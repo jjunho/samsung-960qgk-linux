@@ -1,0 +1,14 @@
+[Unit]
+Description=Samsung Galaxy Book thermal governor (PL1 ceiling from DTT)
+After=multi-user.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/samsung-thermal-guard.sh
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
