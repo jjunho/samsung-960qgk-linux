@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck -S warning install.sh uninstall.sh verify.sh \
+            scripts/*.sh scripts/samsung-mode tests/*.sh
+
+      - name: python syntax
+        run: python3 -m py_compile scripts/extract-dtt.py
+
+      - name: thermal governor
+        run: ./tests/thermal-guard-test.sh
