@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Remove the system-level parts installed by install.sh.
+# Remove the system-level parts installed by install.sh and the user-level
+# parts installed by scripts/install-user.sh, and hand PL1 back to the EC.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -7,9 +8,37 @@ if [ "$(id -u)" -ne 0 ]; then
 	exit 1
 fi
 
+PROFILE=/sys/firmware/acpi/platform_profile
+
 systemctl disable --now samsung-thermal-guard.service 2>/dev/null || true
 rm -f /etc/systemd/system/samsung-thermal-guard.service
 systemctl daemon-reload
 rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode
+
+# Rewriting the current profile makes the EC program its own PL1 limits again;
+# otherwise the governor's last value stays until a profile change or reboot.
+if [ -w "$PROFILE" ]; then
+	current=$(cat "$PROFILE")
+	if ! printf '%s\n' "$current" >"$PROFILE"; then
+		echo "warning: could not rewrite $PROFILE; PL1 keeps the governor's last value" >&2
+	fi
+else
+	echo "warning: $PROFILE is not writable; PL1 keeps the governor's last value" >&2
+fi
+
+# The audio supervisor is a per-user unit; remove it for the invoking user.
+if [ -n "${SUDO_USER:-}" ]; then
+	home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+	uid=$(id -u "$SUDO_USER")
+	runtime="/run/user/$uid"
+	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
+		systemctl --user disable --now samsung-audio-route.service >/dev/null 2>&1 || true
+	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
+	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
+		systemctl --user daemon-reload >/dev/null 2>&1 || true
+	echo "removed the user audio supervisor for $SUDO_USER"
+else
+	echo "SUDO_USER is unset; remove the samsung-audio-route user unit manually if installed" >&2
+fi
 
 echo "removed service and CLI. Display profiles in ~/.local/share/color/icc/samsung and colord entries are left untouched."
