@@ -29,21 +29,36 @@ fi
 echo "device: $DEV"
 
 # Return an object path or profile id usable by device-add-profile.
+# colord keys imported profiles by their checksum, so the same profile is
+# found regardless of the filename it was first imported under.
 profile_ref() {
-	local f candidate out
+	local f md5 candidate out attempt
 	f=$1
-	for candidate in "$STORE/$(basename "$f")" "$f"; do
-		if out=$(colormgr_c find-profile-by-filename "$candidate" 2>/dev/null) &&
+	md5=$(md5sum "$f" | awk '{ print $1 }')
+	for attempt in 1 2 3; do
+		if out=$(colormgr_c find-profile "icc-$md5" 2>/dev/null) &&
 			[[ $out =~ (/org/freedesktop/ColorManager/profiles/[^[:space:]]+) ]]; then
 			printf '%s\n' "${BASH_REMATCH[1]}"
 			return 0
 		fi
+		if [ "$attempt" -eq 1 ]; then
+			for candidate in "$STORE/$(basename "$f")" "$f"; do
+				if out=$(colormgr_c find-profile-by-filename "$candidate" 2>/dev/null) &&
+					[[ $out =~ (/org/freedesktop/ColorManager/profiles/[^[:space:]]+) ]]; then
+					printf '%s\n' "${BASH_REMATCH[1]}"
+					return 0
+				fi
+			done
+		fi
+		# colord can answer "not added in time" while it is still copying
+		# the profile; the next attempt finds it by checksum.
+		out=$(colormgr_c import-profile "$f" 2>&1) || true
+		if [[ $out =~ (icc-[0-9a-f]{32}) ]]; then
+			printf '%s\n' "${BASH_REMATCH[1]}"
+			return 0
+		fi
+		sleep 1
 	done
-	out=$(colormgr_c import-profile "$f" 2>&1) || true
-	if [[ $out =~ (icc-[0-9a-f]{32}) ]]; then
-		printf '%s\n' "${BASH_REMATCH[1]}"
-		return 0
-	fi
 	echo "could not import $(basename "$f"): $out" >&2
 	return 1
 }

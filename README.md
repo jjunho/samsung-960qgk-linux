@@ -16,7 +16,7 @@ place.
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
-| `scripts/install-user.sh` + `scripts/audio-route.sh` | per-user setup: ICC attach and a supervisor that keeps `easyeffects_sink` as the default output | working |
+| `scripts/install-user.sh` + `scripts/audio-route.sh` | per-user setup: ICC attach and a supervisor that keeps and persists `easyeffects_sink` as the default output | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
@@ -41,20 +41,29 @@ Install this project:
 ```bash
 git clone https://github.com/jjunho/samsung-960qgk-linux ~/samsung-960qgk-linux
 cd ~/samsung-960qgk-linux
-sudo ./install.sh            # thermal governor + samsung-mode
+sudo ./install.sh            # thermal governor + samsung-mode (NT960QGK only)
 ./scripts/install-user.sh    # ICC profiles + EasyEffects route supervisor
 ./verify.sh
 ```
 
+`install.sh` refuses to install on a board that is not `NT960QGK*`; set
+`FORCE=1` only if you know the sysfs paths and DTT ceilings apply.
+
 EasyEffects must run in service mode (it does by default after login); the
-route supervisor re-applies `easyeffects_sink` as the default whenever the sink
-appears or comes back, and leaves an explicit sink choice alone while the sink
-exists.
+route supervisor re-applies `easyeffects_sink` whenever the sink exists and is
+not the current default, including when WirePlumber restores an older default
+after a restart or a device change. It records the choice with `wpctl` so the
+revert does not come back. To route audio to another output, stop the unit:
+
+```bash
+systemctl --user stop samsung-audio-route
+```
 
 `install.sh` and `install-user.sh` are idempotent. `uninstall.sh` removes the
 service, the CLI and the per-user audio supervisor, hands PL1 back to the EC
 and leaves colord profiles alone. `verify.sh` exits non-zero when the model,
-the governor service or the display profile is missing.
+the governor service or CLI, the audio route or the display profile is
+missing.
 
 ## Thermal governor
 
@@ -68,6 +77,12 @@ applies no skin-temperature policy for this model. The governor:
    reaches 96 °C;
 3. restores it (+2 W / 4 s) when the chassis is at or below 44 °C, or idle at
    or below 46 °C and not warming.
+
+Each RAPL rail is written independently: a rail the EC lowered for its own
+protection is never raised, even while the other rail is lowered by a cut.
+The governor records the values it wrote in `/run/samsung-thermal-guard.state`,
+so a restart can tell its own cut from an EC limit. On a cold start it clamps
+to the profile ceiling; if the EC lowers a rail again, the governor yields.
 
 Measurements, policy table and rationale: [docs/power-thermal.md](docs/power-thermal.md).
 
@@ -83,6 +98,16 @@ The Windows `ColorEngine` applies `SDC4187*.icm` profiles that are not shipped
 by any Linux package. They were extracted from this machine's Windows
 partition and are attached to the internal panel through colord. Switch modes
 in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
+
+## Checks
+
+```bash
+./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
+./tests/audio-route-test.sh     # supervisor against stubbed pactl/wpctl
+./verify.sh
+```
+
+CI runs shellcheck, the Python syntax check and both test suites.
 
 ## Reverse-engineering notes
 

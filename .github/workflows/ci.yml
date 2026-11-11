@@ -25,3 +25,6 @@ jobs:
 
       - name: thermal governor
         run: ./tests/thermal-guard-test.sh
+
+      - name: audio route supervisor
+        run: ./tests/audio-route-test.sh

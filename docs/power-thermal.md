@@ -37,13 +37,17 @@ Every 2 s:
    (only while busy or warming);
 4. restore +2 W every 4 s when the skin is at or below 44 °C, or while idle
    with the skin at or below 46 °C and not rising;
-5. floor 10 W, then write the cap to `intel-rapl:0` and
-   `intel-rapl-mmio:0` constraint 0.
+5. floor 10 W, then write the cap to each RAPL rail independently:
+   `intel-rapl:0` and `intel-rapl-mmio:0` constraint 0.
 
-A limit lower than the cap set by the EC for its own protection is left alone:
-raises are skipped while a rail sits below the last value the governor wrote.
-The daemon logs only when the platform profile or the cap changes, so the
-journal is not filled by fluctuating sensor readings.
+A rail below the last value the governor wrote was lowered by the EC for its
+own protection; it is never raised, even when the other rail is lowered by a
+cut. The last written values are kept in `/run/samsung-thermal-guard.state`, so
+a service restart does not confuse its own cut with an EC limit; on a cold
+start (no state file) the governor clamps to the profile ceiling, and yields to
+the EC if it lowers a rail again. The daemon logs only when the platform
+profile or the cap changes, so the journal is not filled by fluctuating sensor
+readings.
 
 ## Measured behaviour
 
@@ -60,4 +64,5 @@ Before the governor, performance reached 55 °C on the chassis sensor and
 ## Tuning
 
 Constants at the top of `scripts/samsung-thermal-guard.sh`:
-`CEIL_*`, `CUT_*`, `RESTORE`, `PL1_MIN`.
+`CEIL_*`, `CUT_*`, `RESTORE`, `PL1_MIN`. `STATE_FILE` overrides the path of the
+last-written state file (the tests point it inside their fake sysfs tree).

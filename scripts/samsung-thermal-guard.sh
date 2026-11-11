@@ -26,6 +26,16 @@ PL1="$RAIL/constraint_0_power_limit_uw"
 MMIO_PL1="$SYSFS/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw"
 PROFILE="$SYSFS/firmware/acpi/platform_profile"
 
+# What the governor last wrote, so a restart does not mistake its own cut for
+# an EC protection limit (or vice versa). Tests keep it inside the fake tree.
+if [ -z "${STATE_FILE:-}" ]; then
+	if [ "$SYSFS" = /sys ]; then
+		STATE_FILE=/run/samsung-thermal-guard.state
+	else
+		STATE_FILE="$SYSFS/state"
+	fi
+fi
+
 # PL1 ceilings from the Samsung/Intel DTT DataVault of this machine
 # (INTC1042:00, /shared/tables/dptf): High_Perf 34 W, Default 28 W,
 # Quiet 25 W, Silent 15 W. The firmware's constraint_0_max_power_uw (28 W)
@@ -34,7 +44,6 @@ CEIL_PERFORMANCE=34000000
 CEIL_BALANCED=28000000
 CEIL_QUIET=25000000
 CEIL_LOW_POWER=15000000
-CEIL_HARD_MAX=34000000
 
 CUT_HARD=49000
 CUT_MID=47000
@@ -47,27 +56,32 @@ PL1_MIN=10000000
 
 log() { printf '%s\n' "$*" >&2; }
 
-profile_ceiling() {
-	local profile base
-	profile=$(cat "$PROFILE" 2>/dev/null) || profile=balanced
-	case "$profile" in
-	low-power) base=$CEIL_LOW_POWER ;;
-	quiet) base=$CEIL_QUIET ;;
-	performance) base=$CEIL_PERFORMANCE ;;
-	*) base=$CEIL_BALANCED ;;
+# Sysfs and /proc counters are trusted only when they are plain digits.
+is_uint() {
+	case "$1" in
+	'' | *[!0-9]*) return 1 ;;
 	esac
-	[ "$base" -gt "$CEIL_HARD_MAX" ] && base=$CEIL_HARD_MAX
-	printf '%s\n' "$base"
+	return 0
+}
+
+profile_ceiling() {
+	case "$1" in
+	low-power) printf '%s\n' "$CEIL_LOW_POWER" ;;
+	quiet) printf '%s\n' "$CEIL_QUIET" ;;
+	performance) printf '%s\n' "$CEIL_PERFORMANCE" ;;
+	*) printf '%s\n' "$CEIL_BALANCED" ;;
+	esac
 }
 
 skin_max() {
-	local t max=0
+	local z t max=0
 	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
 		case "$(cat "$z/type" 2>/dev/null)" in
 		SNS1 | SNS2 | SNS3) ;;
 		*) continue ;;
 		esac
 		t=$(cat "$z/temp" 2>/dev/null) || continue
+		is_uint "$t" || continue
 		[ "$t" -gt "$max" ] && max=$t
 	done
 	printf '%s\n' "$max"
@@ -78,6 +92,7 @@ cpu_temp() {
 	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
 		[ "$(cat "$z/type" 2>/dev/null)" = TCPU ] || continue
 		t=$(cat "$z/temp" 2>/dev/null) || continue
+		is_uint "$t" || continue
 		printf '%s\n' "$t"
 		return 0
 	done
@@ -93,11 +108,45 @@ fan_rpm() {
 	echo "-"
 }
 
+# Write one RAPL rail, tracked independently from the other one.
+#   - cur > cap: lower it. Always safe and required for a cut;
+#   - cur == cap: already at the target;
+#   - cur < cap and cur < last: the EC lowered this rail below what the
+#     governor last wrote. Leave it alone; raising it would override the
+#     EC's own protection. The other rail is still handled on its own;
+#   - otherwise: raise it to cap.
+# Sets rail_last for the next tick and state_dirty when a write happened.
+apply_rail() {
+	local path=$1 cur=$2 last=$3
+	rail_last=$last
+	if ! is_uint "$cur" || [ "$cur" -eq "$cap" ]; then
+		return 0
+	fi
+	if [ "$cur" -lt "$cap" ] && [ "$cur" -lt "$last" ]; then
+		return 0
+	fi
+	rail_last=$cap
+	state_dirty=1
+	if [ "$DRY_RUN" != 0 ]; then
+		log "$(date '+%F %T') dry-run: would set $cap on $path"
+	elif ! printf '%s\n' "$cap" >"$path" 2>/dev/null; then
+		log "$(date '+%F %T') warning: could not write $cap to $path"
+	fi
+}
+
 cap=0
 cool_ticks=0
 last_profile=""
 last_logged=""
-last_written=0
+last_written_msr=0
+last_written_mmio=0
+_saved_msr="" _saved_mmio=""
+if [ -r "$STATE_FILE" ]; then
+	read -r _saved_msr _saved_mmio <"$STATE_FILE" || true
+	is_uint "$_saved_msr" && last_written_msr=$_saved_msr
+	is_uint "$_saved_mmio" && last_written_mmio=$_saved_mmio
+fi
+state_dirty=0
 prev_skin=""
 prev_busy=""
 prev_idle=""
@@ -108,7 +157,7 @@ trap 'exit 0' TERM INT
 while :; do
 	ticks=$((ticks + 1))
 	profile=$(cat "$PROFILE" 2>/dev/null || echo balanced)
-	base=$(profile_ceiling)
+	base=$(profile_ceiling "$profile")
 	# A profile change rewrites the EC limits: start again from its ceiling.
 	if [ "$profile" != "$last_profile" ] || [ "$cap" -eq 0 ]; then
 		cap=$base
@@ -118,15 +167,21 @@ while :; do
 	[ "$cap" -gt "$base" ] && cap=$base
 
 	# CPU busy percentage over the last tick (idle recovery needs it).
-	read -r _busy _idle < <(awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $5}' /proc/stat)
-	if [ -n "$prev_busy" ]; then
-		_db=$((_busy - prev_busy))
-		_di=$((_idle - prev_idle))
-		_tot=$((_db + _di))
-		[ "$_tot" -gt 0 ] && busy_pct=$((_db * 100 / _tot))
+	_busy="" _idle=""
+	if read -r _busy _idle < <(awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $5}' /proc/stat 2>/dev/null) &&
+		is_uint "$_busy" && is_uint "$_idle"; then
+		if [ -n "$prev_busy" ]; then
+			_db=$((_busy - prev_busy))
+			_di=$((_idle - prev_idle))
+			# Counters do not normally go backwards; ignore a reset.
+			[ "$_db" -lt 0 ] && _db=0
+			[ "$_di" -lt 0 ] && _di=0
+			_tot=$((_db + _di))
+			[ "$_tot" -gt 0 ] && busy_pct=$((_db * 100 / _tot))
+		fi
+		prev_busy=$_busy
+		prev_idle=$_idle
 	fi
-	prev_busy=$_busy
-	prev_idle=$_idle
 
 	skin=$(skin_max)
 	[ -n "$prev_skin" ] || prev_skin=$skin
@@ -162,25 +217,13 @@ while :; do
 	[ "$cap" -lt "$PL1_MIN" ] && cap=$PL1_MIN
 	[ "$cap" -gt "$base" ] && cap=$base
 
-	# Apply a changed ceiling (raise or lower). A limit below the ceiling that
-	# the EC set for its own protection is left alone: raises are only written
-	# when neither rail sits below our previous value.
-	lowered=0
-	if [ "$cur" -ge 0 ] && [ "$cur" -lt "$last_written" ]; then
-		lowered=1
-	fi
-	if [ "$cur_mmio" -ge 0 ] && [ "$cur_mmio" -lt "$last_written" ]; then
-		lowered=1
-	fi
-	if [ "$cur" -gt "$cap" ] || [ "$cur_mmio" -gt "$cap" ] ||
-		{ [ "$cap" -ne "$last_written" ] && [ "$lowered" -eq 0 ]; }; then
-		if [ "$DRY_RUN" != 0 ]; then
-			log "$(date '+%F %T') dry-run: would set PL1 to $cap"
-		else
-			printf '%s\n' "$cap" >"$PL1" 2>/dev/null || true
-			printf '%s\n' "$cap" >"$MMIO_PL1" 2>/dev/null || true
-		fi
-		last_written=$cap
+	state_dirty=0
+	apply_rail "$PL1" "$cur" "$last_written_msr"
+	last_written_msr=$rail_last
+	apply_rail "$MMIO_PL1" "$cur_mmio" "$last_written_mmio"
+	last_written_mmio=$rail_last
+	if [ "$state_dirty" -eq 1 ] && [ "$DRY_RUN" = 0 ]; then
+		printf '%s %s\n' "$last_written_msr" "$last_written_mmio" >"$STATE_FILE" 2>/dev/null || true
 	fi
 
 	# Log only transitions of profile or cap: temperatures fluctuate every tick

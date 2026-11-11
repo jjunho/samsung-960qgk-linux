@@ -42,6 +42,14 @@ if [ "$svc_active" != active ]; then
 	echo "samsung-thermal-guard is not active" >&2
 	rc=1
 fi
+if [ "$svc_enabled" != enabled ]; then
+	echo "samsung-thermal-guard is not enabled (it will not start after reboot)" >&2
+	rc=1
+fi
+if ! command -v samsung-mode >/dev/null; then
+	echo "samsung-mode is not installed (run sudo ./install.sh)" >&2
+	rc=1
+fi
 
 echo "== thermal"
 for z in /sys/class/thermal/thermal_zone*/; do
@@ -57,7 +65,12 @@ lsmod | grep -q max98390 && echo "max98390 DKMS: loaded" || echo "max98390 DKMS:
 sink=$(pactl get-default-sink 2>/dev/null)
 printf 'default sink: %s\n' "$sink"
 if [ "$sink" != easyeffects_sink ]; then
-	echo "warning: default sink is not easyeffects_sink (is samsung-audio-route running?)" >&2
+	echo "default sink is not easyeffects_sink (run scripts/install-user.sh)" >&2
+	rc=1
+fi
+if ! pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx easyeffects_sink; then
+	echo "easyeffects_sink is missing (is EasyEffects running?)" >&2
+	rc=1
 fi
 
 echo "== display"

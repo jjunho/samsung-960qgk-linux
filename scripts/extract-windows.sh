@@ -32,8 +32,13 @@ echo "== DTT DataVault"
 VAULT=/sys/bus/platform/devices/INTC1042:00/data_vault
 if [ -e "$VAULT" ]; then
 	sudo cp "$VAULT" "$DTT_DIR/data_vault.bin"
-	sudo chown "$(id -u):$(id -g)" "$DTT_DIR/data_vault.bin"
 	python3 "$ROOT/scripts/extract-dtt.py" "$DTT_DIR/data_vault.bin" "$DTT_DIR"
 else
 	echo "no $VAULT (kernel without INTC1042 DTT device?)" >&2
+fi
+
+# The extractor runs as root (sudo) but the files belong to the checkout's
+# owner, otherwise the next non-root extraction cannot overwrite them.
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+	chown -R "$SUDO_USER:" "$ICC_DIR" "$DTT_DIR"
 fi

@@ -1,6 +1,6 @@
 [Unit]
 Description=Samsung Galaxy Book thermal governor (PL1 ceiling from DTT)
-After=multi-user.target
+Documentation=https://github.com/jjunho/samsung-960qgk-linux
 StartLimitIntervalSec=0
 
 [Service]
@@ -9,6 +9,10 @@ ExecStart=/usr/local/sbin/samsung-thermal-guard.sh
 Restart=always
 RestartSec=5
 Nice=10
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

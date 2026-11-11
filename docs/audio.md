@@ -40,11 +40,12 @@ Verified with a test tone: `easyeffects_sink -> ee_soe_filter -> ... -> Speaker`
 
 The EasyEffects sink is in the path and is supervised by the user unit
 `samsung-audio-route.service` installed by `scripts/install-user.sh`. The
-supervisor applies `easyeffects_sink` when it appears (including after an
-EasyEffects restart) and re-applies it whenever the sink comes back; an
-explicit sink choice made while it exists is left alone. Without it,
-WirePlumber can fall back to the raw speaker sink before EasyEffects creates
-`easyeffects_sink`.
+supervisor re-applies `easyeffects_sink` whenever the sink exists and is not
+the current default, and records the choice with `wpctl set-default` so
+WirePlumber keeps it across restarts, device changes and profile switches.
+Without it, WirePlumber falls back to the raw speaker sink before EasyEffects
+creates `easyeffects_sink`. To send audio to another output, stop
+`samsung-audio-route.service`; it only acts while it is running.
 
 The SOF DSP also exposes IIR/FIR/DRC byte controls
 (`Post Mixer Analog Playback IIR/FIR Eq bytes`, `DRC switch`) that remain at

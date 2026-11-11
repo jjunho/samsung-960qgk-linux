@@ -11,16 +11,26 @@ import pathlib
 import re
 import sys
 
+# The vault starts with a small header followed by a raw LZMA stream; the
+# stream decompresses to an ESIF table whose signature starts with these
+# bytes. Both the header size and the signature are properties of this
+# machine's INTC1042 DataVault, so the scan is bounded to the header area.
+ESIF_MAGIC = b"\xe5\x1f\x94"
+SCAN_LIMIT = 1024
+
+if len(sys.argv) not in (2, 3):
+    sys.exit(f"usage: {pathlib.Path(sys.argv[0]).name} data_vault.bin [outdir]")
+
 data = pathlib.Path(sys.argv[1]).read_bytes()
 outdir = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else ".")
 
 blob = None
-for offset in range(0, 1024):
+for offset in range(0, SCAN_LIMIT):
     try:
         candidate = lzma.decompress(data[offset:])
     except Exception:
         continue
-    if candidate.startswith(b"\xe5\x1f\x94"):
+    if candidate.startswith(ESIF_MAGIC):
         blob = candidate
         print(f"LZMA stream at offset {offset}, {len(candidate)} bytes")
         break
