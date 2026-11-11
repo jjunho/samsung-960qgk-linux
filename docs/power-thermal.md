@@ -42,7 +42,7 @@ Every 2 s:
 
 A rail below the last value the governor wrote was lowered by the EC for its
 own protection; it is never raised, even when the other rail is lowered by a
-cut. The last written values are kept in `/run/samsung-thermal-guard.state`, so
+cut. The last written values are kept in `/run/samsung-thermal-guard/state`, so
 a service restart does not confuse its own cut with an EC limit; on a cold
 start (no state file) the governor clamps to the profile ceiling, and yields to
 the EC if it lowers a rail again. The daemon logs only when the platform

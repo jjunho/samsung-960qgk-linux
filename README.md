@@ -80,7 +80,7 @@ applies no skin-temperature policy for this model. The governor:
 
 Each RAPL rail is written independently: a rail the EC lowered for its own
 protection is never raised, even while the other rail is lowered by a cut.
-The governor records the values it wrote in `/run/samsung-thermal-guard.state`,
+The governor records the values it wrote in `/run/samsung-thermal-guard/state`,
 so a restart can tell its own cut from an EC limit. On a cold start it clamps
 to the profile ceiling; if the EC lowers a rail again, the governor yields.
 

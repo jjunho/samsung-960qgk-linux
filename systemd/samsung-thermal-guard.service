@@ -6,6 +6,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/samsung-thermal-guard.sh
+RuntimeDirectory=samsung-thermal-guard
 Restart=always
 RestartSec=5
 Nice=10

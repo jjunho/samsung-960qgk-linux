@@ -30,11 +30,12 @@ PROFILE="$SYSFS/firmware/acpi/platform_profile"
 # an EC protection limit (or vice versa). Tests keep it inside the fake tree.
 if [ -z "${STATE_FILE:-}" ]; then
 	if [ "$SYSFS" = /sys ]; then
-		STATE_FILE=/run/samsung-thermal-guard.state
+		STATE_FILE=/run/samsung-thermal-guard/state
 	else
 		STATE_FILE="$SYSFS/state"
 	fi
 fi
+mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || true
 
 # PL1 ceilings from the Samsung/Intel DTT DataVault of this machine
 # (INTC1042:00, /shared/tables/dptf): High_Perf 34 W, Default 28 W,

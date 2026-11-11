@@ -13,7 +13,8 @@ PROFILE=/sys/firmware/acpi/platform_profile
 systemctl disable --now samsung-thermal-guard.service 2>/dev/null || true
 rm -f /etc/systemd/system/samsung-thermal-guard.service
 systemctl daemon-reload
-rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode /run/samsung-thermal-guard.state
+rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode
+rm -rf /run/samsung-thermal-guard
 
 # Rewriting the current profile makes the EC program its own PL1 limits again;
 # otherwise the governor's last value stays until a profile change or reboot.
