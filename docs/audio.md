@@ -25,27 +25,31 @@ extracted from a Google Redrix Chromebook (same MAX98390 hardware), plus a
   parity would need a dynamic Windows trace or decompiling
   `RtkIntU642.dll` (10 MB).
 
-## EasyEffects routing bug (fixed)
+## Sink selection and volume control
 
-EasyEffects was installed and running, with presets (`144DC892 -...`) and the
-IR `speaker-correction-960QGK.irs`, but the default sink was the raw ALSA
-speaker, so nothing was processed. Setting the default to `easyeffects_sink`
-puts the chain in the path:
+EasyEffects keeps every output stream on its virtual sink: with **Process all
+outputs** enabled (Preferences, on by default in EasyEffects 8) it retargets
+both existing and new streams to `easyeffects_sink`, regardless of the default
+sink. Verified with a silent test stream: `paplay -> Easy Effects Sink ->
+ee_soe_filter -> ... -> Speaker`.
 
-```bash
-pactl set-default-sink easyeffects_sink
-```
+The default sink must stay the hardware output
+(`...HiFi__Speaker__sink`). GNOME's volume slider and media keys act on the
+default sink through GVC, which cannot drive a port-less virtual sink (it logs
+`gvc_mixer_stream_get_port: assertion 'stream->priv->ports != NULL' failed`).
+An earlier version of this repository shipped `samsung-audio-route.service` to
+force `easyeffects_sink` as the default; that made the volume jump between the
+two sinks and was removed. `scripts/install-user.sh` disables and removes the
+unit if it finds it.
 
-Verified with a test tone: `easyeffects_sink -> ee_soe_filter -> ... -> Speaker`.
+Do not pass the PulseAudio index printed by `pactl` to `wpctl set-default`: the
+PipeWire node ids differ (`wpctl status -n` lists names and ids). Select the
+output in GNOME Settings, or use `pactl set-default-sink <name>`.
 
-The EasyEffects sink is in the path and is supervised by the user unit
-`samsung-audio-route.service` installed by `scripts/install-user.sh`. The
-supervisor re-applies `easyeffects_sink` whenever the sink exists and is not
-the current default, and records the choice with `wpctl set-default` so
-WirePlumber keeps it across restarts, device changes and profile switches.
-Without it, WirePlumber falls back to the raw speaker sink before EasyEffects
-creates `easyeffects_sink`. To send audio to another output, stop
-`samsung-audio-route.service`; it only acts while it is running.
+The EasyEffects sink volume is a second gain stage after the hardware volume.
+Set it once to the loudest level you want
+(`pactl set-sink-volume easyeffects_sink 100%`) and use the desktop slider
+below that; leaving it lower caps the maximum output.
 
 The SOF DSP also exposes IIR/FIR/DRC byte controls
 (`Post Mixer Analog Playback IIR/FIR Eq bytes`, `DRC switch`) that remain at

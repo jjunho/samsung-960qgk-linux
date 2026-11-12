@@ -64,13 +64,13 @@ echo "== audio"
 lsmod | grep -q max98390 && echo "max98390 DKMS: loaded" || echo "max98390 DKMS: not loaded"
 sink=$(pactl get-default-sink 2>/dev/null)
 printf 'default sink: %s\n' "$sink"
-if [ "$sink" != easyeffects_sink ]; then
-	echo "default sink is not easyeffects_sink (run scripts/install-user.sh)" >&2
+if [ "$sink" = easyeffects_sink ]; then
+	echo "default sink is easyeffects_sink: the desktop volume keys cannot control the virtual sink" >&2
+	echo "select the hardware output instead (GNOME Settings -> Sound, or run scripts/install-user.sh)" >&2
 	rc=1
 fi
 if ! pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx easyeffects_sink; then
-	echo "easyeffects_sink is missing (is EasyEffects running?)" >&2
-	rc=1
+	echo "warning: easyeffects_sink is missing (is EasyEffects running? audio works without it)" >&2
 fi
 
 echo "== display"

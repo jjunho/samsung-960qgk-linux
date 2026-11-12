@@ -37,7 +37,7 @@ if [ -n "${SUDO_USER:-}" ]; then
 	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
 	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
 		systemctl --user daemon-reload >/dev/null 2>&1 || true
-	echo "removed the user audio supervisor for $SUDO_USER"
+	echo "removed the legacy user audio supervisor for $SUDO_USER (if any)"
 else
 	echo "SUDO_USER is unset; remove the samsung-audio-route user unit manually if installed" >&2
 fi

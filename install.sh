@@ -37,5 +37,5 @@ echo "  /usr/local/sbin/samsung-thermal-guard.sh"
 echo "  /usr/local/bin/samsung-mode"
 echo "  /etc/systemd/system/samsung-thermal-guard.service (enabled)"
 echo
-echo "the display profiles and the audio route are per-user, run as your user:"
+echo "the display profiles are per-user, run as your user:"
 echo "  $ROOT/scripts/install-user.sh"
