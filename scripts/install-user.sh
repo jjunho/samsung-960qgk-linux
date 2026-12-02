@@ -7,6 +7,12 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 "$ROOT/scripts/install-icc.sh"
 
+# Install EasyEffects 8 output presets for the 960QGK speakers.
+if [ -d "$ROOT/easyeffects/output" ]; then
+	mkdir -p "$HOME/.local/share/easyeffects/output"
+	cp -f "$ROOT/easyeffects/output/"*.json "$HOME/.local/share/easyeffects/output/"
+fi
+
 # Older versions installed a supervisor that forced easyeffects_sink as the
 # default sink. That breaks GNOME volume control (GVC cannot drive the
 # port-less virtual sink) and is unnecessary: EasyEffects 8 already moves every

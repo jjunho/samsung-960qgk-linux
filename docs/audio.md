@@ -54,3 +54,20 @@ below that; leaving it lower caps the maximum output.
 The SOF DSP also exposes IIR/FIR/DRC byte controls
 (`Post Mixer Analog Playback IIR/FIR Eq bytes`, `DRC switch`) that remain at
 defaults; they are the natural place to reproduce the Windows tuning later.
+
+## EasyEffects 8 presets (`easyeffects/output/`)
+
+Three EasyEffects 8 output presets derived from the Windows Dolby DAX3 tuning
+(`DEV_0298_SUBSYS_144DC892_PCI_SUBSYS_C892144D.xml`) are bundled in
+`easyeffects/output/` and installed by `scripts/install-user.sh`:
+
+- `960QGK - Dolby Dynamic (Full Body).json` — general use (video, movies, music)
+- `960QGK - Dolby Music (Full Body).json` — cleaner stereo image for music
+- `960QGK - Dolby Warm Bass.json` — warmer `ieq_warm` curve for low/mid volume
+
+Signal chain: single 4th-order high-pass filter (`75 Hz`) for woofer protection,
+`bass_enhancer` (psychoacoustic low-end compensation for the Redrix DSM),
+20-band `equalizer` on the DAX3 center frequencies, 4-band
+`multiband_compressor` (`469 / 1031 / 5813 Hz` splits with `+5.5` to `+6.5 dB`
+makeup below `469 Hz` matching `mb-compressor-tuning`), ISO 226 `loudness`,
+subtle `stereo_tools`, and True Peak `limiter`.
