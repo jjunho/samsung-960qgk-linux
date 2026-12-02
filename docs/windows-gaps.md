@@ -11,7 +11,7 @@
 | Fan speed | EC only | not possible (no `_FSL`, no IOCTL) | no |
 | Display ICC/gamut | Samsung ColorEngine | original profiles installed in colord | done |
 | DPST / HDR+ / Vision Booster | ColorEngine | no interface | no |
-| Speaker EQ / Dolby Atmos | Realtek APO + DAX3 | user-space EQ only; Samsung DSM not extracted | partial |
+| Speaker EQ / Dolby Atmos | Realtek APO + DAX3 | EasyEffects 8 presets reproduce `144DC892` DAX3 EQ + 4-band multiband bass boost + loudness + limiter; Samsung DSM not extracted | mostly done |
 | Speaker protection | Realtek APO / MAX98390 | DSM from Redrix, not Samsung | partial |
 | BIOS/EC/SSD firmware | Samsung Update | fwupd sees ESRT/BIOS devices but no Samsung channel | manual |
 | Fingerprint | Windows Hello | libfprint Egis MoC, no finger enrolled yet | done (enrol) |

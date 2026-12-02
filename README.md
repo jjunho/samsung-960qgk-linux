@@ -16,7 +16,8 @@ place.
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
-| `scripts/install-user.sh` | per-user display ICC profiles; removes the obsolete EasyEffects default-sink supervisor | working |
+| `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), and legacy supervisor cleanup | working |
+| `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
@@ -42,7 +43,7 @@ Install this project:
 git clone https://github.com/jjunho/samsung-960qgk-linux ~/samsung-960qgk-linux
 cd ~/samsung-960qgk-linux
 sudo ./install.sh            # thermal governor + samsung-mode (NT960QGK only)
-./scripts/install-user.sh    # ICC profiles, EasyEffects cleanup
+./scripts/install-user.sh    # ICC profiles, EasyEffects presets & cleanup
 ./verify.sh
 ```
 
