@@ -64,6 +64,12 @@ Three EasyEffects 8 output presets derived from the Windows Dolby DAX3 tuning
 - `960QGK - Dolby Dynamic (Full Body).json` — general use (video, movies, music)
 - `960QGK - Dolby Music (Full Body).json` — cleaner stereo image for music
 - `960QGK - Dolby Warm Bass.json` — warmer `ieq_warm` curve for low/mid volume
+- `Flat (Bypass).json` — empty passthrough preset for headphones/external audio
+
+An autoload rule in `easyeffects/autoload/output/` binds the internal speakers
+(`HiFi__Speaker__sink:Speaker`) to `960QGK - Dolby Dynamic (Full Body)`; set
+`Flat (Bypass)` as the autoload fallback preset in EasyEffects so headphones
+and Bluetooth speakers stay unprocessed.
 
 Signal chain: single 4th-order high-pass filter (`75 Hz`) for woofer protection,
 `bass_enhancer` (psychoacoustic low-end compensation for the Redrix DSM),

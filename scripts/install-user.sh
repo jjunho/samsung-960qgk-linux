@@ -7,10 +7,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 "$ROOT/scripts/install-icc.sh"
 
-# Install EasyEffects 8 output presets for the 960QGK speakers.
+# Install EasyEffects 8 output presets and speaker autoload rule for the 960QGK.
 if [ -d "$ROOT/easyeffects/output" ]; then
 	mkdir -p "$HOME/.local/share/easyeffects/output"
 	cp -f "$ROOT/easyeffects/output/"*.json "$HOME/.local/share/easyeffects/output/"
+fi
+if [ -d "$ROOT/easyeffects/autoload/output" ]; then
+	mkdir -p "$HOME/.local/share/easyeffects/autoload/output"
+	cp -f "$ROOT/easyeffects/autoload/output/"*.json "$HOME/.local/share/easyeffects/autoload/output/"
 fi
 
 # Older versions installed a supervisor that forced easyeffects_sink as the
