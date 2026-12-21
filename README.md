@@ -16,7 +16,8 @@ place.
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
-| `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), and legacy supervisor cleanup | working |
+| `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, and legacy supervisor cleanup | working |
+| `gui/samsung-960qgk-settings` | small GTK4/libadwaita window (battery charge limit, 4 EC profiles, keyboard backlight, firmware attributes) with a GNOME app-grid entry; writes go through the root-owned `samsung-960qgk-set` helper allowed by a polkit rule | working |
 | `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
@@ -91,6 +92,17 @@ samsung-mode performance|balanced|quiet|silent
 journalctl -u samsung-thermal-guard -f
 ```
 
+## Settings GUI
+
+`scripts/install-user.sh` installs the `Galaxy Book` launcher in the GNOME app
+grid (Settings category). It exposes the battery charge limit
+(`charge_control_end_threshold`), the four EC profiles (including `quiet`),
+the keyboard backlight (0-3) and the Samsung firmware attributes
+(`power_on_lid_open`, `block_recording`, `usb_charging`). Writes go through
+`pkexec` against the root-owned helper `/usr/local/libexec/samsung-960qgk-set`;
+`install.sh` installs it with the polkit rule that lets the active local user
+run it without a password prompt.
+
 ## Display colour
 
 The Windows `ColorEngine` applies `SDC4187*.icm` profiles that are not shipped
@@ -102,6 +114,7 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 
 ```bash
 ./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
+./tests/gui-set-test.sh         # privileged sysfs writer against a fake tree
 ./verify.sh
 ```
 

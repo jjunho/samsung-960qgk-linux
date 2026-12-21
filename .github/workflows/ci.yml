@@ -21,7 +21,10 @@ jobs:
             scripts/*.sh scripts/samsung-mode tests/*.sh
 
       - name: python syntax
-        run: python3 -m py_compile scripts/extract-dtt.py
+        run: python3 -m py_compile scripts/extract-dtt.py gui/samsung-960qgk-set gui/samsung-960qgk-settings
 
       - name: thermal governor
         run: ./tests/thermal-guard-test.sh
+
+      - name: gui helper
+        run: ./tests/gui-set-test.sh

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Exercise the GUI's privileged sysfs writer against a fake sysfs tree.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SET="$ROOT/gui/samsung-960qgk-set"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+assert_eq() {
+	if [ "$1" != "$2" ]; then
+		echo "FAIL: $3: expected '$2', got '$1'" >&2
+		exit 1
+	fi
+}
+
+assert_fails() {
+	if "$@" 2>/dev/null; then
+		echo "FAIL: expected failure: $*" >&2
+		exit 1
+	fi
+}
+
+BATT="$tmp/class/power_supply/BAT1"
+LED="$tmp/class/leds/samsung-galaxybook::kbd_backlight"
+ATTR="$tmp/class/firmware-attributes/samsung-galaxybook/attributes"
+mkdir -p "$tmp/firmware/acpi" "$BATT" "$LED" \
+	"$ATTR/block_recording" "$ATTR/usb_charging"
+printf '100\n' >"$BATT/charge_control_end_threshold"
+printf 'performance\n' >"$tmp/firmware/acpi/platform_profile"
+printf '0\n' >"$LED/brightness"
+printf '3\n' >"$LED/max_brightness"
+printf '0\n' >"$ATTR/block_recording/current_value"
+printf '0\n' >"$ATTR/usb_charging/current_value"
+
+export SYSFS_ROOT=$tmp
+
+"$SET" battery-limit 80
+assert_eq "$(cat "$BATT/charge_control_end_threshold")" 80 "battery limit written"
+"$SET" profile quiet
+assert_eq "$(cat "$tmp/firmware/acpi/platform_profile")" quiet "profile written"
+"$SET" keyboard-backlight 2
+assert_eq "$(cat "$LED/brightness")" 2 "keyboard backlight written"
+"$SET" firmware-attribute usb_charging 1
+assert_eq "$(cat "$ATTR/usb_charging/current_value")" 1 "firmware attribute written"
+
+# Rejects unknown keys, attributes and out-of-range values without writing.
+assert_fails "$SET" battery-limit 101
+assert_fails "$SET" battery-limit 49
+assert_fails "$SET" battery-limit 80x
+assert_fails "$SET" profile turbo
+assert_fails "$SET" keyboard-backlight 4
+assert_fails "$SET" firmware-attribute power_on_lid_open 2
+assert_fails "$SET" firmware-attribute unknown 1
+assert_fails "$SET" reboot
+assert_eq "$(cat "$BATT/charge_control_end_threshold")" 80 "battery limit unchanged"
+assert_eq "$(cat "$LED/brightness")" 2 "keyboard backlight unchanged"
+echo "gui-set tests passed"

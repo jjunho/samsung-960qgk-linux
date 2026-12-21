@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Small libadwaita settings window for the Samsung Galaxy Book 960QGK.
+
+Reads the sysfs controls directly; writes go through pkexec to the root-owned
+helper /usr/local/libexec/samsung-960qgk-set (installed by install.sh).
+SYSFS_ROOT exists for the test suite.
+"""
+
+import os
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Adw", "1")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+APP_ID = "org.jjunho.Samsung960qgkSettings"
+SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
+HELPER = "/usr/local/libexec/samsung-960qgk-set"
+
+BATTERY_DIR = "class/power_supply/BAT1"
+BATTERY_LIMIT = f"{BATTERY_DIR}/charge_control_end_threshold"
+PROFILE = "firmware/acpi/platform_profile"
+KBD = "class/leds/samsung-galaxybook::kbd_backlight"
+ATTR_DIR = "class/firmware-attributes/samsung-galaxybook/attributes"
+
+LIMITS = [
+    (80, "80% (proteção máxima)"),
+    (85, "85%"),
+    (90, "90%"),
+    (100, "100% (sem limite)"),
+]
+# (sysfs profile, label, power-profiles-daemon profile or None to write sysfs)
+PROFILES = [
+    ("low-power", "Econômico (ventoinha desligada)", "power-saver"),
+    ("quiet", "Silencioso", None),
+    ("balanced", "Equilibrado", "balanced"),
+    ("performance", "Desempenho", "performance"),
+]
+KBD_LEVELS = ["Desligada", "Baixa", "Média", "Alta"]
+FIRMWARE = [
+    ("power_on_lid_open", "Ligar ao abrir a tampa"),
+    ("block_recording", "Bloquear gravação (microfone)"),
+    ("usb_charging", "Carregar por USB com o computador desligado"),
+]
+BATTERY_STATUS = {
+    "Charging": "carregando",
+    "Discharging": "descarregando",
+    "Full": "cheia",
+    "Not charging": "não carregando",
+}
+
+
+def read(rel):
+    try:
+        with open(os.path.join(SYSFS, rel), encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def read_int(rel):
+    value = read(rel)
+    if value is None or not value.lstrip("-").isdigit():
+        return None
+    return int(value)
+
+
+def read_fan_rpm():
+    base = os.path.join(SYSFS, "class/hwmon")
+    if not os.path.isdir(base):
+        return None
+    for entry in sorted(os.listdir(base)):
+        rel = f"class/hwmon/{entry}"
+        if read(f"{rel}/name") == "acpi_fan":
+            return read_int(f"{rel}/fan1_input")
+    return None
+
+
+def read_cpu_temp():
+    base = os.path.join(SYSFS, "class/thermal")
+    if not os.path.isdir(base):
+        return None
+    for entry in sorted(os.listdir(base)):
+        rel = f"class/thermal/{entry}"
+        if read(f"{rel}/type") == "x86_pkg_temp":
+            temp = read_int(f"{rel}/temp")
+            return None if temp is None else temp // 1000
+    return None
+
+
+class SettingsWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Galaxy Book")
+        self.set_default_size(420, 620)
+        self._loading = False
+        self._limit_values = []
+
+        self.toast = Adw.ToastOverlay()
+        self.set_content(self.toast)
+        toolbar = Adw.ToolbarView()
+        self.toast.set_child(toolbar)
+        toolbar.add_top_bar(Adw.HeaderBar())
+
+        page = Adw.PreferencesPage()
+        toolbar.set_content(page)
+
+        battery = Adw.PreferencesGroup(title="Bateria")
+        page.add(battery)
+        self.limit_row = Adw.ComboRow(title="Limite de carga")
+        self.limit_row.connect("notify::selected", self._on_limit_changed)
+        battery.add(self.limit_row)
+        self.battery_row = Adw.ActionRow(title="Estado da bateria")
+        battery.add(self.battery_row)
+
+        performance = Adw.PreferencesGroup(title="Desempenho")
+        page.add(performance)
+        self.profile_row = Adw.ComboRow(title="Perfil de energia")
+        self.profile_row.set_model(
+            Gtk.StringList.new([label for _, label, _ in PROFILES])
+        )
+        self.profile_row.connect("notify::selected", self._on_profile_changed)
+        performance.add(self.profile_row)
+
+        keyboard = Adw.PreferencesGroup(title="Teclado")
+        page.add(keyboard)
+        self.kbd_row = Adw.ComboRow(title="Luz do teclado")
+        self.kbd_row.set_model(Gtk.StringList.new(KBD_LEVELS))
+        self.kbd_row.connect("notify::selected", self._on_kbd_changed)
+        keyboard.add(self.kbd_row)
+
+        firmware = Adw.PreferencesGroup(title="Firmware")
+        page.add(firmware)
+        self.switches = {}
+        for name, label in FIRMWARE:
+            row = Adw.SwitchRow(title=label)
+            row.connect("notify::active", self._on_switch, name)
+            firmware.add(row)
+            self.switches[name] = row
+
+        self.connect("notify::is-active", self._on_active)
+        self.refresh()
+
+    def _on_active(self, *_args):
+        if self.is_active():
+            self.refresh()
+
+    def refresh(self):
+        self._loading = True
+        try:
+            self._refresh_battery()
+            self._refresh_profile()
+            self._refresh_keyboard()
+            self._refresh_firmware()
+        finally:
+            self._loading = False
+
+    def _refresh_battery(self):
+        limit = read_int(BATTERY_LIMIT)
+        items = list(LIMITS)
+        if limit is not None and all(value != limit for value, _ in items):
+            items.append((limit, f"{limit}%"))
+        items.sort()
+        self._limit_values = [value for value, _ in items]
+        self.limit_row.set_model(Gtk.StringList.new([label for _, label in items]))
+        if limit in self._limit_values:
+            self.limit_row.set_selected(self._limit_values.index(limit))
+        self.limit_row.set_sensitive(limit is not None)
+
+        parts = []
+        capacity = read_int(f"{BATTERY_DIR}/capacity")
+        if capacity is not None:
+            parts.append(f"{capacity}%")
+        status = read(f"{BATTERY_DIR}/status")
+        if status:
+            parts.append(BATTERY_STATUS.get(status, status))
+        cycles = read_int(f"{BATTERY_DIR}/cycle_count")
+        if cycles is not None:
+            parts.append(f"{cycles} ciclos")
+        self.battery_row.set_subtitle(" · ".join(parts) or "indisponível")
+
+    def _refresh_profile(self):
+        profile = read(PROFILE)
+        values = [value for value, _, _ in PROFILES]
+        self.profile_row.set_selected(values.index(profile) if profile in values else 0)
+        self.profile_row.set_sensitive(profile in values)
+
+        parts = []
+        rpm = read_fan_rpm()
+        if rpm is not None:
+            parts.append(f"Ventoinha {rpm} RPM")
+        temp = read_cpu_temp()
+        if temp is not None:
+            parts.append(f"CPU {temp} °C")
+        self.profile_row.set_subtitle(" · ".join(parts) or "indisponível")
+
+    def _refresh_keyboard(self):
+        brightness = read_int(f"{KBD}/brightness")
+        max_brightness = read_int(f"{KBD}/max_brightness")
+        if max_brightness is None:
+            max_brightness = 3
+        labels = list(KBD_LEVELS)
+        while len(labels) <= max_brightness:
+            labels.append(f"Nível {len(labels)}")
+        self.kbd_row.set_model(Gtk.StringList.new(labels[: max_brightness + 1]))
+        if brightness is not None:
+            self.kbd_row.set_selected(min(max(brightness, 0), max_brightness))
+        self.kbd_row.set_sensitive(brightness is not None)
+
+    def _refresh_firmware(self):
+        for name, row in self.switches.items():
+            value = read(f"{ATTR_DIR}/{name}/current_value")
+            row.set_active(value == "1")
+            row.set_sensitive(value is not None)
+
+    def _on_limit_changed(self, row, _pspec):
+        if self._loading or not self._limit_values:
+            return
+        value = self._limit_values[row.get_selected()]
+        self._write(("battery-limit", str(value)), "Limite de carga atualizado")
+
+    def _on_profile_changed(self, row, _pspec):
+        if self._loading:
+            return
+        value, _label, ppd = PROFILES[row.get_selected()]
+        if ppd:
+            self._run(("powerprofilesctl", "set", ppd), "Perfil de energia atualizado")
+        else:
+            self._write(("profile", value), "Perfil de energia atualizado")
+
+    def _on_kbd_changed(self, row, _pspec):
+        if self._loading:
+            return
+        value = row.get_selected()
+        self._write(("keyboard-backlight", str(value)), "Luz do teclado atualizada")
+
+    def _on_switch(self, row, _pspec, name):
+        if self._loading:
+            return
+        value = "1" if row.get_active() else "0"
+        label = dict(FIRMWARE)[name]
+        self._write(("firmware-attribute", name, value), f"{label}: atualizado")
+
+    def _write(self, args, ok_message):
+        self._run(("pkexec", HELPER, *args), ok_message)
+
+    def _run(self, argv, ok_message):
+        def worker():
+            try:
+                proc = subprocess.run(
+                    list(argv), capture_output=True, text=True, timeout=120
+                )
+                code = proc.returncode
+                error = (proc.stderr or proc.stdout).strip()
+            except FileNotFoundError:
+                code, error = 127, f"{argv[0]} não encontrado"
+            except subprocess.TimeoutExpired:
+                code, error = 124, "tempo esgotado"
+            GLib.idle_add(self._run_done, code, error, ok_message)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_done(self, code, error, ok_message):
+        if code == 0:
+            self.toast.add_toast(Adw.Toast.new(ok_message))
+        elif "dismissed" in error.lower() or "not authorized" in error.lower():
+            self.toast.add_toast(Adw.Toast.new("Autenticação cancelada"))
+        else:
+            self.toast.add_toast(Adw.Toast.new(f"Falha: {error or code}"))
+        self.refresh()
+        return False
+
+
+class SettingsApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_activate(self):
+        window = self.props.active_window
+        if window is None:
+            window = SettingsWindow(self)
+        window.present()
+
+
+if __name__ == "__main__":
+    SettingsApp().run(None)

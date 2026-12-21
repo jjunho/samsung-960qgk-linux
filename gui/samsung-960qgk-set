@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Privileged sysfs writer for the 960QGK settings GUI.
+
+Only the handful of keys the GUI exposes can be written, each with a validated
+value, so the polkit rule in polkit/50-samsung-960qgk-settings.rules can allow
+the active local user to run this helper without a password prompt.
+SYSFS_ROOT exists for the test suite.
+"""
+
+import os
+import sys
+
+SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
+ATTRS = ("power_on_lid_open", "block_recording", "usb_charging")
+PROFILES = ("low-power", "quiet", "balanced", "performance")
+
+
+def path(rel):
+    return os.path.join(SYSFS, rel)
+
+
+def fail(message):
+    print(f"samsung-960qgk-set: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def parse_int(text, lo, hi, what):
+    if not text.isdigit() or not lo <= int(text) <= hi:
+        fail(f"{what} must be an integer in {lo}..{hi}: {text!r}")
+    return text
+
+
+def read(rel):
+    try:
+        with open(path(rel), encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def write(rel, value):
+    try:
+        with open(path(rel), "w", encoding="ascii") as f:
+            f.write(f"{value}\n")
+    except OSError as exc:
+        fail(f"cannot write {rel}: {exc}")
+
+
+def main(argv):
+    if len(argv) < 2:
+        fail("usage: samsung-960qgk-set <key> [value]")
+    key, args = argv[1], argv[2:]
+
+    if key == "battery-limit" and len(args) == 1:
+        value = parse_int(args[0], 50, 100, "battery limit")
+        write("class/power_supply/BAT1/charge_control_end_threshold", value)
+    elif key == "profile" and len(args) == 1:
+        if args[0] not in PROFILES:
+            fail(f"unknown profile: {args[0]!r}")
+        write("firmware/acpi/platform_profile", args[0])
+    elif key == "keyboard-backlight" and len(args) == 1:
+        led = "class/leds/samsung-galaxybook::kbd_backlight"
+        max_brightness = read(f"{led}/max_brightness")
+        if max_brightness is None or not max_brightness.isdigit():
+            fail(f"cannot read {led}/max_brightness")
+        value = parse_int(args[0], 0, int(max_brightness), "keyboard backlight")
+        write(f"{led}/brightness", value)
+    elif key == "firmware-attribute" and len(args) == 2:
+        name, value = args
+        if name not in ATTRS:
+            fail(f"unknown firmware attribute: {name!r}")
+        if value not in ("0", "1"):
+            fail(f"firmware attribute value must be 0 or 1: {value!r}")
+        rel = f"class/firmware-attributes/samsung-galaxybook/attributes/{name}/current_value"
+        write(rel, value)
+    else:
+        fail(f"invalid arguments: {' '.join(argv[1:])!r}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

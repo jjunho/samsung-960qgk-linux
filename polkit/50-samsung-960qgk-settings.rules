@@ -1,0 +1,10 @@
+// Allow active local users to run the 960QGK settings helper without a
+// password prompt. The helper is root-owned (/usr/local/libexec) and validates
+// every key and value before writing to sysfs; see gui/samsung-960qgk-set.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/local/libexec/samsung-960qgk-set" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

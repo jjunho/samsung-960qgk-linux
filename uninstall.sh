@@ -13,7 +13,9 @@ PROFILE=/sys/firmware/acpi/platform_profile
 systemctl disable --now samsung-thermal-guard.service 2>/dev/null || true
 rm -f /etc/systemd/system/samsung-thermal-guard.service
 systemctl daemon-reload
-rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode
+rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode \
+	/usr/local/libexec/samsung-960qgk-set \
+	/etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules
 rm -rf /run/samsung-thermal-guard
 
 # Rewriting the current profile makes the EC program its own PL1 limits again;
@@ -35,6 +37,9 @@ if [ -n "${SUDO_USER:-}" ]; then
 	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
 		systemctl --user disable --now samsung-audio-route.service >/dev/null 2>&1 || true
 	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
+	rm -f "$home/.local/bin/samsung-960qgk-settings" \
+		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \
+		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
 	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
 		systemctl --user daemon-reload >/dev/null 2>&1 || true
 	echo "removed the legacy user audio supervisor for $SUDO_USER (if any)"

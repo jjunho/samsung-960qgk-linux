@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Galaxy Book
+GenericName=Configurações do Galaxy Book
+Comment=Limite de carga da bateria, perfis de energia, luz do teclado e atributos do firmware (Samsung NT960QGK)
+Exec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=Settings;HardwareSettings;System;
+Keywords=samsung;galaxy;book;bateria;battery;proteção;teclado;desempenho;firmware;
+StartupNotify=true

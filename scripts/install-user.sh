@@ -49,4 +49,16 @@ if [ "$current" = easyeffects_sink ]; then
 	fi
 fi
 
-echo "user setup done: ICC attached; EasyEffects moves streams to its sink automatically"
+# Settings GUI: user launcher, app-grid entry and icon.
+install -Dm755 "$ROOT/gui/samsung-960qgk-settings" "$HOME/.local/bin/samsung-960qgk-settings"
+install -Dm644 "$ROOT/gui/samsung-960qgk-settings.svg" \
+	"$HOME/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
+mkdir -p "$HOME/.local/share/applications"
+sed -e "s|@EXEC@|$HOME/.local/bin/samsung-960qgk-settings|g" \
+	-e "s|@ICON@|$HOME/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg|g" \
+	"$ROOT/gui/samsung-960qgk-settings.desktop.in" \
+	>"$HOME/.local/share/applications/samsung-960qgk-settings.desktop"
+update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+
+echo "user setup done: ICC attached; EasyEffects moves streams to its sink automatically; Galaxy Book settings GUI installed"

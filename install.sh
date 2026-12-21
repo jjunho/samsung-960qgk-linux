@@ -27,6 +27,9 @@ esac
 install -Dm755 "$ROOT/scripts/samsung-thermal-guard.sh" /usr/local/sbin/samsung-thermal-guard.sh
 install -Dm755 "$ROOT/scripts/samsung-mode" /usr/local/bin/samsung-mode
 install -Dm644 "$ROOT/systemd/samsung-thermal-guard.service" /etc/systemd/system/samsung-thermal-guard.service
+install -Dm755 "$ROOT/gui/samsung-960qgk-set" /usr/local/libexec/samsung-960qgk-set
+install -Dm644 "$ROOT/polkit/50-samsung-960qgk-settings.rules" \
+	/etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules
 
 systemctl daemon-reload
 systemctl enable samsung-thermal-guard.service
@@ -35,6 +38,8 @@ systemctl restart samsung-thermal-guard.service
 echo "installed:"
 echo "  /usr/local/sbin/samsung-thermal-guard.sh"
 echo "  /usr/local/bin/samsung-mode"
+echo "  /usr/local/libexec/samsung-960qgk-set"
+echo "  /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules"
 echo "  /etc/systemd/system/samsung-thermal-guard.service (enabled)"
 echo
 echo "the display profiles are per-user, run as your user:"
