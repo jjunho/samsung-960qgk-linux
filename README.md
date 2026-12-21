@@ -16,10 +16,11 @@ place.
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
-| `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, and legacy supervisor cleanup | working |
+| `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, the keyboard backlight service, and legacy supervisor cleanup | working |
 | `gui/samsung-960qgk-settings` | small GTK4/libadwaita window (battery charge limit, 4 EC profiles, keyboard backlight, firmware attributes) with a GNOME app-grid entry; writes go through the root-owned `samsung-960qgk-set` helper allowed by a polkit rule | working |
+| `scripts/samsung-kbd-backlight` | keyboard backlight automation: idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
 | `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
-| `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles and the Intel DTT DataVault from this unit's own Windows partition | reference |
+| `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles, panel ColorEngine configs, DAX3/APO audio tuning, Samsung Update catalog and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
 Audio and camera already work through upstream kernels plus the community
@@ -103,6 +104,15 @@ the keyboard backlight (0-3) and the Samsung firmware attributes
 `install.sh` installs it with the polkit rule that lets the active local user
 run it without a password prompt.
 
+## Keyboard backlight automation
+
+`scripts/install-user.sh` installs `samsung-kbd-backlight` and its user unit
+`systemd/samsung-kbd-backlight.service`. It reproduces the Samsung Settings
+options: turn the keyboard backlight off after an idle timeout (default 60 s)
+and, optionally, in bright light using the ALS. Configuration lives in
+`~/.config/samsung-960qgk/kbd-backlight.conf`. Details:
+[docs/keyboard-backlight.md](docs/keyboard-backlight.md).
+
 ## Display colour
 
 The Windows `ColorEngine` applies `SDC4187*.icm` profiles that are not shipped
@@ -115,10 +125,11 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 ```bash
 ./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
 ./tests/gui-set-test.sh         # privileged sysfs writer against a fake tree
+./tests/kbd-backlight-test.sh   # keyboard backlight automation against a fake tree
 ./verify.sh
 ```
 
-CI runs shellcheck, the Python syntax check and the governor test suite.
+CI runs shellcheck, the Python syntax check and the three test suites.
 
 ## Reverse-engineering notes
 
@@ -127,6 +138,10 @@ CI runs shellcheck, the Python syntax check and the governor test suite.
   select the four EC fan curves only. [docs/fans.md](docs/fans.md)
 - Windows-only gaps (DTT, ColorEngine DPST/HDR+, Dolby APO/DSM, Samsung
   Update): [docs/windows-gaps.md](docs/windows-gaps.md)
+- Display RE (DPST/HDR+/Vision Booster, Intel IGCL, panel configs):
+  [docs/display-re.md](docs/display-re.md)
+- Keyboard backlight idle/ALS automation: [docs/keyboard-backlight.md](docs/keyboard-backlight.md)
+- Firmware update catalog findings: [docs/firmware-updates.md](docs/firmware-updates.md)
 - Raw measurements from the sessions: [docs/measurements.md](docs/measurements.md)
 
 ## Vendor data
@@ -144,7 +159,11 @@ sudo ./scripts/extract-windows.sh /path/to/windows/mount
 ```
 
 It copies `Windows/System32/spool/drivers/color/SDC4187*.icm` into
-`vendor/samsung/icc/` and dumps the Intel DTT DataVault of this model into
+`vendor/samsung/icc/`, the ColorEngine panel configs (`IntelConfigs*.ini`,
+`IntelColorMode.ini`, `IntelColorToneCurve.ini`) into
+`vendor/samsung/display/`, the DAX3 XML and Realtek APO extension tuning into
+`vendor/samsung/audio/`, the Samsung Update catalog JSON into
+`vendor/samsung/update/`, and dumps the Intel DTT DataVault of this model into
 `vendor/samsung/dtt/`, then decompresses the ESIF `dptf` table. The profiles
 feed `scripts/install-icc.sh`; the DTT table is the evidence for the PL1
 ceilings in `scripts/samsung-thermal-guard.sh`.

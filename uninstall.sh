@@ -34,15 +34,19 @@ if [ -n "${SUDO_USER:-}" ]; then
 	home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
 	uid=$(id -u "$SUDO_USER")
 	runtime="/run/user/$uid"
-	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
-		systemctl --user disable --now samsung-audio-route.service >/dev/null 2>&1 || true
+	rmunit() {
+		runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" systemctl --user "$@"
+	}
+	rmunit disable --now samsung-audio-route.service >/dev/null 2>&1 || true
+	rmunit disable --now samsung-kbd-backlight.service >/dev/null 2>&1 || true
 	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
-	rm -f "$home/.local/bin/samsung-960qgk-settings" \
+	rm -f "$home/.config/systemd/user/samsung-kbd-backlight.service" \
+		"$home/.local/bin/samsung-kbd-backlight" \
+		"$home/.local/bin/samsung-960qgk-settings" \
 		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \
 		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
-	runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" \
-		systemctl --user daemon-reload >/dev/null 2>&1 || true
-	echo "removed the legacy user audio supervisor for $SUDO_USER (if any)"
+	rmunit daemon-reload >/dev/null 2>&1 || true
+	echo "removed the user services and GUI for $SUDO_USER"
 else
 	echo "SUDO_USER is unset; remove the samsung-audio-route user unit manually if installed" >&2
 fi

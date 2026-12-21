@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Keyboard backlight automation for the Samsung Galaxy Book 960QGK.
+
+Replicates the two keyboard backlight options of Samsung Settings on Windows:
+
+  * idle timeout off (the Samsung UI offers 30 s, 1, 3, 5 and 10 min);
+  * ambient light (ALS) off when the room is bright.
+
+The LED is /sys/class/leds/samsung-galaxybook::kbd_backlight (0-3); writes go
+through the root-owned helper /usr/local/libexec/samsung-960qgk-set.
+User idle time comes from org.gnome.Mutter.IdleMonitor, the ambient light from
+the IIO `als` device. SYSFS_ROOT, KBD_CONFIG, KBD_STATE_FILE, KBD_IDLE_MS and
+KBD_LUX exist for the test suite.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
+LED = "class/leds/samsung-galaxybook::kbd_backlight"
+HELPER = "/usr/local/libexec/samsung-960qgk-set"
+
+DEFAULTS = {
+    "idle_timeout_s": 60,
+    "als": 0,
+    "als_bright_lux": 200.0,
+    "als_dim_lux": 140.0,
+}
+
+CONFIG_PATH = os.environ.get("KBD_CONFIG") or os.path.expanduser(
+    "~/.config/samsung-960qgk/kbd-backlight.conf"
+)
+STATE_PATH = os.environ.get("KBD_STATE_FILE") or os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+    f"samsung-kbd-backlight-{os.getuid()}.state",
+)
+
+
+def read_text(rel):
+    try:
+        with open(os.path.join(SYSFS, rel), encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def read_number(rel, cast=int):
+    value = read_text(rel)
+    if value is None:
+        return None
+    try:
+        return cast(value)
+    except ValueError:
+        return None
+
+
+def load_config(path):
+    config = dict(DEFAULTS)
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return config
+    for line in lines:
+        line = line.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key not in DEFAULTS:
+            continue
+        try:
+            config[key] = float(value) if isinstance(DEFAULTS[key], float) else int(value)
+        except ValueError:
+            pass
+    config["als"] = 1 if config["als"] else 0
+    config["idle_timeout_s"] = max(0, int(config["idle_timeout_s"]))
+    return config
+
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    return {
+        "seen": state.get("seen"),
+        "last_nonzero": int(state.get("last_nonzero", 0) or 0),
+        "auto_off": bool(state.get("auto_off", False)),
+        "als_off": bool(state.get("als_off", False)),
+    }
+
+
+def save_state(path, state):
+    try:
+        directory = os.path.dirname(path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+    except OSError as exc:
+        print(f"samsung-kbd-backlight: cannot save state: {exc}", file=sys.stderr)
+
+
+def read_lux():
+    override = os.environ.get("KBD_LUX")
+    if override is not None:
+        try:
+            return float(override)
+        except ValueError:
+            return None
+    base = os.path.join(SYSFS, "bus/iio/devices")
+    try:
+        entries = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for entry in entries:
+        rel = f"bus/iio/devices/{entry}"
+        if read_text(f"{rel}/name") != "als":
+            continue
+        raw = read_number(f"{rel}/in_illuminance_raw", float)
+        scale = read_number(f"{rel}/in_illuminance_scale", float)
+        if raw is None:
+            return None
+        return raw * (scale if scale is not None else 1.0)
+    return None
+
+
+def get_idle_ms():
+    override = os.environ.get("KBD_IDLE_MS")
+    if override is not None:
+        return int(override)
+    try:
+        import gi
+
+        gi.require_version("GLib", "2.0")
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync(
+            "org.gnome.Mutter.IdleMonitor",
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            "org.gnome.Mutter.IdleMonitor",
+            "GetIdletime",
+            None,
+            GLib.VariantType.new("(t)"),
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        return int(reply.unpack()[0])
+    except Exception:
+        return 0
+
+
+def write_brightness(value):
+    path = os.path.join(SYSFS, LED, "brightness")
+    if os.access(path, os.W_OK):
+        try:
+            with open(path, "w", encoding="ascii") as f:
+                f.write(f"{value}\n")
+            return True
+        except OSError as exc:
+            print(f"samsung-kbd-backlight: cannot write {path}: {exc}", file=sys.stderr)
+            return False
+    if not os.path.exists(HELPER):
+        print(
+            f"samsung-kbd-backlight: {HELPER} is missing (run sudo ./install.sh)",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        proc = subprocess.run(
+            ["pkexec", HELPER, "keyboard-backlight", str(value)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"samsung-kbd-backlight: write failed: {exc}", file=sys.stderr)
+        return False
+    if proc.returncode != 0:
+        error = (proc.stderr or proc.stdout).strip()
+        print(f"samsung-kbd-backlight: write failed: {error}", file=sys.stderr)
+        return False
+    return True
+
+
+def step(state, config, dry_run=False):
+    """Advance the state machine by one tick; returns a message or None."""
+    brightness = read_number(f"{LED}/brightness")
+    if brightness is None:
+        return None
+
+    # Notice user changes (Fn keys or the GUI) before applying our own logic.
+    if brightness != state["seen"]:
+        if brightness > 0:
+            state["last_nonzero"] = brightness
+            state["auto_off"] = False
+        elif not state["auto_off"]:
+            state["last_nonzero"] = 0
+        state["seen"] = brightness
+
+    idle_ms = get_idle_ms()
+    idle_due = config["idle_timeout_s"] > 0 and idle_ms >= config["idle_timeout_s"] * 1000
+
+    lux = read_lux() if config["als"] else None
+    if config["als"]:
+        als_off = state["als_off"]
+        if lux is not None:
+            if lux >= config["als_bright_lux"]:
+                als_off = True
+            elif lux <= config["als_dim_lux"]:
+                als_off = False
+        state["als_off"] = als_off
+    else:
+        als_off = False
+        state["als_off"] = False
+
+    want_off = idle_due or als_off
+    action = None
+    if brightness > 0 and want_off:
+        if dry_run or write_brightness(0):
+            state["last_nonzero"] = brightness
+            state["auto_off"] = True
+            state["seen"] = 0
+            action = f"off (idle={idle_ms} ms, lux={lux})"
+    elif (
+        brightness == 0
+        and state["auto_off"]
+        and state["last_nonzero"] > 0
+        and not want_off
+    ):
+        max_brightness = read_number(f"{LED}/max_brightness") or 3
+        level = min(state["last_nonzero"], max_brightness)
+        if dry_run or write_brightness(level):
+            state["auto_off"] = False
+            state["seen"] = level
+            action = f"on ({level})"
+    return action
+
+
+def print_status(config, state):
+    brightness = read_number(f"{LED}/brightness")
+    lux = read_lux()
+    print(f"brightness = {brightness}")
+    print(f"idle_ms    = {get_idle_ms()}")
+    print(f"lux        = {lux}")
+    print(f"config     = {config}")
+    print(f"state      = {state}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--daemon", action="store_true", help="run as a loop")
+    parser.add_argument("--once", action="store_true", help="run one tick")
+    parser.add_argument("--status", action="store_true", help="print current state")
+    parser.add_argument("--dry-run", action="store_true", help="log without writing")
+    parser.add_argument("--config", default=CONFIG_PATH)
+    args = parser.parse_args()
+
+    config = load_config(args.config)
+    state = load_state(STATE_PATH)
+
+    if args.status:
+        print_status(config, state)
+        return
+
+    if args.once:
+        saved = dict(state)
+        action = step(state, config, args.dry_run)
+        if state != saved and not args.dry_run:
+            save_state(STATE_PATH, state)
+        if action:
+            print(action)
+        return
+
+    if not args.daemon:
+        parser.print_help()
+        sys.exit(2)
+
+    while True:
+        saved = dict(state)
+        action = step(state, config, args.dry_run)
+        if state != saved and not args.dry_run:
+            save_state(STATE_PATH, state)
+        if action:
+            print(f"{time.strftime('%H:%M:%S')} {action}", flush=True)
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

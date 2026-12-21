@@ -5,3 +5,6 @@ __pycache__/
 vendor/samsung/icc/*.icm
 vendor/samsung/dtt/*.bin
 vendor/samsung/dtt/dptf_strings.txt
+vendor/samsung/display/
+vendor/samsung/audio/
+vendor/samsung/update/

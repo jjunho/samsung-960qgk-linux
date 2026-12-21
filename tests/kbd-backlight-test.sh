@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Exercise the keyboard backlight automation against a fake sysfs tree.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DAEMON="$ROOT/scripts/samsung-kbd-backlight"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+assert_eq() {
+	if [ "$1" != "$2" ]; then
+		echo "FAIL: $3: expected '$2', got '$1'" >&2
+		exit 1
+	fi
+}
+
+LED="$tmp/class/leds/samsung-galaxybook::kbd_backlight"
+mkdir -p "$LED"
+printf '3\n' >"$LED/max_brightness"
+printf '2\n' >"$LED/brightness"
+
+export SYSFS_ROOT=$tmp
+export KBD_CONFIG="$tmp/kbd.conf"
+export KBD_STATE_FILE="$tmp/state.json"
+export XDG_RUNTIME_DIR=$tmp
+
+# Defaults: idle off after 60 s, ALS disabled.
+printf 'idle_timeout_s = 60\n' >"$KBD_CONFIG"
+
+KBD_IDLE_MS=1000 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 2 "backlight stays on while active"
+
+KBD_IDLE_MS=61000 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 0 "idle timeout turns the backlight off"
+
+KBD_IDLE_MS=1000 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 2 "activity restores the last level"
+
+# A manual off (user/Fn key) must not be undone by the daemon.
+printf '0\n' >"$LED/brightness"
+KBD_IDLE_MS=1000 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 0 "manual off is respected"
+printf '2\n' >"$LED/brightness"
+KBD_IDLE_MS=1000 "$DAEMON" --once
+
+# ALS: off above als_bright_lux, restored below als_dim_lux (hysteresis).
+printf 'idle_timeout_s = 0\nals = 1\nals_bright_lux = 200\nals_dim_lux = 140\n' >"$KBD_CONFIG"
+KBD_IDLE_MS=0 KBD_LUX=300 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 0 "bright room turns the backlight off"
+KBD_IDLE_MS=0 KBD_LUX=170 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 0 "hysteresis keeps it off at 170 lux"
+KBD_IDLE_MS=0 KBD_LUX=100 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 2 "dark room restores the backlight"
+
+# Disabling ALS leaves the backlight alone.
+printf 'idle_timeout_s = 0\nals = 0\n' >"$KBD_CONFIG"
+KBD_IDLE_MS=0 KBD_LUX=1000 "$DAEMON" --once
+assert_eq "$(cat "$LED/brightness")" 2 "ALS off ignores bright light"
+
+# --dry-run never touches the file.
+KBD_IDLE_MS=61000 "$DAEMON" --once --dry-run
+assert_eq "$(cat "$LED/brightness")" 2 "dry run does not write"
+
+echo "kbd-backlight tests passed"

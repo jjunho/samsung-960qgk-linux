@@ -25,6 +25,29 @@ extracted from a Google Redrix Chromebook (same MAX98390 hardware), plus a
   parity would need a dynamic Windows trace or decompiling
   `RtkIntU642.dll` (10 MB).
 
+### Extracted Windows audio data (`vendor/samsung/audio/`, gitignored)
+
+`scripts/extract-windows.sh` now also pulls the reference data from the
+Windows partition:
+
+- `DEV_0298_SUBSYS_144DC892_PCI_SUBSYS_C892144D.xml` from
+  `DriverStore/FileRepository/dax3_ext_rtk.inf_amd64_*/` — the Dolby DAX3
+  tuning XML used to build the bundled EasyEffects presets;
+- `apot/` from `hdx_samsungext_apot_g5_nb-80_st_omni-on-on_1.*` — Realtek
+  APO extension tuning that matches this unit's codec
+  (`INTELAUDIO\FUNC_01&VEN_10EC&DEV_0298&SUBSYS_144DC892`):
+  `gen5pkey_samsung_nb-80.mdat` (180 KB), `gen5CapCond_samsung_st_omni-on-on.cond`,
+  `gen5RenCond_samsung_off.cond` and the INF. The INF registers them under
+  `APOTunings` (TuningVersion 213). Sibling DriverStore packages carry `.rbin`
+  variants (`NNAEC.rbin`, `UBD_AA38_85.rbin`, `netstate2_spkrverf.rbin`). The
+  binary `.mdat`/`.cond` format has not been decoded yet; they are the
+  closest thing to Samsung's speaker protection/tuning data available on this
+  partition;
+- `MaximExtension.inf` (DriverStore `maximextension.inf_64*`) keeps the
+  `[IntcAzAudModel_144DC892_AddReg]` EFX parameters documented above.
+
+None of these is a standalone DSP firmware blob.
+
 ## Sink selection and volume control
 
 EasyEffects keeps every output stream on its virtual sink: with **Process all

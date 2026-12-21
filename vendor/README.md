@@ -17,5 +17,12 @@ sudo scripts/extract-windows.sh /path/to/windows/mount
   kernel's INTC1042 DTT device) and the decompressed ESIF `dptf` table plus its
   string listing, used as evidence for the PL1 ceilings in
   `scripts/samsung-thermal-guard.sh`.
+- `display/` gets `ProgramData/ColorMode/CeData/IntelConfigs*.ini`,
+  `IntelColorMode.ini` and `IntelColorToneCurve.ini` (ColorEngine panel tables,
+  see `docs/display-re.md`).
+- `audio/` gets the Dolby DAX3 XML for subsystem `144DC892` and `apot/` with
+  the Samsung/Realtek APO extension tuning files (see `docs/audio.md`).
+- `update/` gets the Samsung Update catalog JSON (`ItemInfo.db`,
+  `PolicyInfo.db`, see `docs/firmware-updates.md`).
 
 Do not redistribute these files.

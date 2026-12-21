@@ -1,0 +1,11 @@
+[Unit]
+Description=Samsung Galaxy Book keyboard backlight automation (idle + ALS)
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/samsung-kbd-backlight --daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

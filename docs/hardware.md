@@ -27,7 +27,7 @@ Control scale: **0** none, **1** read-only, **2** presets/selection,
 | Temperatures | 1 | `SNS1-3`, `TCPU`, `x86_pkg_temp`, 10 zones |
 | Battery charge limit | 3 | `charge_control_end_threshold` (e.g. 90) |
 | USB charging / lid power / block recording | 3 | `/sys/class/firmware-attributes/samsung-galaxybook/` |
-| Keyboard backlight | 3 | 0-3 |
+| Keyboard backlight | 3 | 0-3; idle/ALS automation via `scripts/samsung-kbd-backlight` |
 | Display brightness | 3 | `intel_backlight` |
 | ALS / gyro / accel / hinge | 1 | IIO, `iio-sensor-proxy` |
 | Audio out | 2 | SOF + ALC298 + MAX98390; DSP via EasyEffects |
@@ -40,4 +40,4 @@ Control scale: **0** none, **1** read-only, **2** presets/selection,
 | Stylus / touchscreen / touchpad | 1 | Wacom `WCOM0171`, Goodix `GXTP7936`, `IMG4100` |
 | EC registers | 1 | `ec_sys` read-only (`0x84` battery, `0x87` fan level) |
 | Intel DTT policies | 1/4 | vault readable; our governor replaces the policy |
-| OLED DPST / HDR+ / Vision Booster | 0 | no Linux interface |
+| OLED DPST / HDR+ / Vision Booster | 0 | Windows uses Intel IGCL + panel configs (`docs/display-re.md`); no Linux interface |
