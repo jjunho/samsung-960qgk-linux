@@ -284,7 +284,11 @@ class SettingsWindow(Adw.ApplicationWindow):
             return
         current = read_cpu_settings()
         if current is not None and (force or current != self._cpu_current):
-            self.turbo.set_active(current[0] == 0)
+            # A profile change can update the limits while a Turbo edit is pending.
+            draft = self._cpu_target()
+            if (force or self._cpu_current is None or draft == self._cpu_current
+                    or draft[1:] != self._cpu_current[1:]):
+                self.turbo.set_active(current[0] == 0)
             self.cpu_min.set_value(current[1])
             self.cpu_max.set_value(current[2])
         self._cpu_current = current
@@ -313,6 +317,12 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _submit_cpu(self, _button, restore):
         before = self._cpu_current
         target = self._cpu_undo[0] if restore else self._cpu_target()
+        if not restore and target[1:] == before[1:]:
+            before = read_cpu_settings()
+            if before is None or before[0] == target[0]:
+                self._refresh_cpu(force=True)
+                return
+            target = (target[0], *before[1:])
         self._cpu_busy = True
         self._cpu_edited()
 
@@ -403,6 +413,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             finished(code == 0)
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
+        elif "Os ajustes da CPU mudaram" in error:
+            self.toast.add_toast(Adw.Toast.new("CPU alterada. Confira e tente de novo."))
         elif "dismissed" in error.lower() or "not authorized" in error.lower():
             self.toast.add_toast(Adw.Toast.new("Autenticação cancelada"))
         else:
