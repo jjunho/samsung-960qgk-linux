@@ -30,6 +30,7 @@ jobs:
         run: |
           ./tests/gui-set-test.sh
           python3 tests/test_cpu.py
+          python3 tests/test_profiles.py
 
       - name: keyboard backlight automation
         run: ./tests/kbd-backlight-test.sh

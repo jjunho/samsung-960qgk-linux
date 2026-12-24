@@ -1,6 +1,7 @@
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 GUI = Path(__file__).resolve().parents[1] / 'gui'
 HELPER = GUI / 'samsung-960qgk-set'
+sys.path.insert(0, str(GUI))
 
 
 class CpuTests(unittest.TestCase):
@@ -88,11 +90,36 @@ class CpuTests(unittest.TestCase):
             self.assertFalse(w._cpu_busy)
 
         with patch.dict(window.__init__.__globals__, CPU_UNDO=undo), \
+                patch.multiple(gui['profiles'], CONFIG=self.root / 'presets.json',
+                               STATUS=self.root / 'status'), \
                 patch('subprocess.run', side_effect=fake_pkexec) as calls:
             w = window(None)
             w.present()
             self.assertIsNotNone(w._monitor_id)
             self.assertEqual(w.cpu_group.get_description(), '53 °C · Frequência média: 2500 MHz')
+            self.assertFalse(w.automatic.get_active())
+            self.assertFalse(w.save_profiles.get_sensitive())
+            battery = w.editors['battery']
+            battery.set_expanded(True)
+            battery.mode.set_selected(1)
+            battery.turbo.set_active(True)
+            battery.low.set_value(82)
+            self.assertFalse(w.save_profiles.get_sensitive())
+            self.assertFalse(w.automatic.get_sensitive())
+            battery.low.set_value(12)
+            battery.high.set_value(74)
+            w.editors['ac'].high.set_value(95)
+            self.assertTrue(w.save_profiles.get_sensitive())
+            w.save_profiles.emit('clicked')
+            self.assertTrue(w.automatic.get_sensitive())
+            w.automatic.set_active(True)
+            saved = gui['profiles'].load_config()
+            self.assertTrue(saved['enabled'])
+            self.assertEqual(saved['battery'], dict(mode='quiet', turbo=True, min=12, max=74))
+            self.assertEqual(saved['ac']['max'], 95)
+            (self.root / 'status').write_text('battery')
+            w._read_sensors()
+            self.assertEqual(w.automatic.get_subtitle(), 'Na bateria')
             self.assertTrue(w.turbo.get_active())
             self.assertFalse(w.restore_cpu.get_sensitive())
             w.turbo.set_active(False)
@@ -108,6 +135,13 @@ class CpuTests(unittest.TestCase):
             w.close()
             self.assertIsNone(w._monitor_id)
             w = window(None)
+            self.assertTrue(w.automatic.get_active())
+            self.assertEqual(w.editors['battery'].values(), saved['battery'])
+            w.editors['battery'].low.set_value(99)
+            self.assertTrue(w.automatic.get_sensitive())
+            w.automatic.set_active(False)
+            self.assertFalse(gui['profiles'].load_config()['enabled'])
+            self.assertEqual(gui['profiles'].load_config()['battery'], saved['battery'])
             submit(w.restore_cpu)
             self.assertEqual(gui['read_cpu_settings'](), (0, 8, 100))
             self.assertFalse(w.restore_cpu.get_sensitive())

@@ -67,6 +67,14 @@ install -Dm644 "$ROOT/systemd/samsung-kbd-backlight.service" \
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user enable --now samsung-kbd-backlight.service >/dev/null 2>&1 || true
 
+# The monitor only applies presets after the user enables them in Galaxy Book.
+install -Dm644 "$ROOT/gui/galaxy_profiles.py" "$HOME/.local/bin/galaxy_profiles.py"
+install -Dm644 "$ROOT/systemd/samsung-power-profiles.service" \
+	"$HOME/.config/systemd/user/samsung-power-profiles.service"
+systemctl --user daemon-reload
+systemctl --user enable samsung-power-profiles.service
+systemctl --user restart samsung-power-profiles.service
+
 # Settings GUI: user launcher, app-grid entry and icon.
 install -Dm755 "$ROOT/gui/samsung-960qgk-settings" "$HOME/.local/bin/samsung-960qgk-settings"
 install -Dm644 "$ROOT/gui/samsung-960qgk-settings.svg" \

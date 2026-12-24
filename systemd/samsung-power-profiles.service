@@ -1,0 +1,14 @@
+[Unit]
+Description=Galaxy Book AC and battery profiles
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B %h/.local/bin/galaxy_profiles.py
+RuntimeDirectory=samsung-power-profiles
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

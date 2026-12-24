@@ -39,6 +39,9 @@ if [ -n "${SUDO_USER:-}" ]; then
 	}
 	rmunit disable --now samsung-audio-route.service >/dev/null 2>&1 || true
 	rmunit disable --now samsung-kbd-backlight.service >/dev/null 2>&1 || true
+	rmunit disable --now samsung-power-profiles.service >/dev/null 2>&1 || true
+	rm -f "$home/.config/systemd/user/samsung-power-profiles.service" \
+		"$home/.local/bin/galaxy_profiles.py"
 	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
 	rm -f "$home/.config/systemd/user/samsung-kbd-backlight.service" \
 		"$home/.local/bin/samsung-kbd-backlight" \
