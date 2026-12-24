@@ -6,6 +6,7 @@ helper /usr/local/libexec/samsung-960qgk-set (installed by install.sh).
 SYSFS_ROOT exists for the test suite.
 """
 
+from collections import deque
 import json
 import os
 import subprocess
@@ -70,6 +71,39 @@ def read_int(rel):
     if value is None or not value.removeprefix("-").isdigit():
         return None
     return int(value)
+
+
+def battery_reading(status, samples):
+    # BAT1 reports positive current in both directions. Only status tells them apart.
+    discharging = status == "Discharging"
+    current = abs(read_int(f"{BATTERY_DIR}/current_now") or 0)
+    if not discharging or not current:
+        samples.clear()
+    if status not in ("Charging", "Discharging"):
+        return "", ""
+
+    voltage = read_int(f"{BATTERY_DIR}/voltage_now")
+    label = "Consumo na bateria" if discharging else "Potência de carga"
+    if current and voltage and voltage > 0:
+        watts = current * voltage / 1_000_000_000_000
+        title = f"{label}: {watts:.1f} W".replace(".", ",")
+    else:
+        title = f"{label} indisponível"
+    if not discharging:
+        return title, ""
+
+    if current:
+        samples.append(current)
+    charge = read_int(f"{BATTERY_DIR}/charge_now")
+    if not samples or charge is None or charge < 0:
+        return title, "Autonomia indisponível"
+    # µAh / average µA gives hours, independently of voltage.
+    minutes = round(60 * charge * len(samples) / sum(samples))
+    hours, rest = divmod(minutes, 60)
+    duration = f"{hours} h {rest:02d} min" if hours else f"{rest} min"
+    if minutes == 0 and charge:
+        duration = "menos de 1 min"
+    return title, f"Autonomia estimada: {duration}"
 
 
 def read_fan_rpm():
@@ -185,6 +219,9 @@ class SettingsWindow(Adw.ApplicationWindow):
         battery.add(self.limit_row)
         self.battery_row = Adw.ActionRow(title="Estado da bateria")
         battery.add(self.battery_row)
+        self._discharge_samples = deque(maxlen=15)
+        self.power_row = Adw.ActionRow()
+        battery.add(self.power_row)
 
         performance = Adw.PreferencesGroup(title="Desempenho")
         page.add(performance)
@@ -296,6 +333,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.limit_row.set_selected(self._limit_values.index(limit))
         self.limit_row.set_sensitive(limit is not None)
 
+    def _read_battery(self):
         parts = []
         capacity = read_int(f"{BATTERY_DIR}/capacity")
         if capacity is not None:
@@ -307,6 +345,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         if cycles is not None:
             parts.append(f"{cycles} ciclos")
         self.battery_row.set_subtitle(" · ".join(parts) or "indisponível")
+        title, estimate = battery_reading(status, self._discharge_samples)
+        self.power_row.set_title(title)
+        self.power_row.set_subtitle(estimate)
+        self.power_row.set_visible(bool(title))
 
     def _refresh_profile(self):
         profile = read(PROFILE)
@@ -370,12 +412,14 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._monitor_id = GLib.timeout_add_seconds(2, self._read_sensors)
 
     def _stop_monitor(self, *_args):
+        self._discharge_samples.clear()
         if self._monitor_id is not None:
             GLib.source_remove(self._monitor_id)
             self._monitor_id = None
 
     def _read_sensors(self):
         self._update_automation()
+        self._read_battery()
         rpm = read_fan_rpm()
         self.profile_row.set_subtitle(f"Ventoinha: {rpm} RPM" if rpm is not None else "")
         temp = read_cpu_temp()
