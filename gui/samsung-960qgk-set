@@ -13,6 +13,8 @@ import sys
 SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 ATTRS = ("power_on_lid_open", "block_recording", "usb_charging")
 PROFILES = ("low-power", "quiet", "balanced", "performance")
+PSTATE = "devices/system/cpu/intel_pstate"
+CPU_KEYS = ("no_turbo", "min_perf_pct", "max_perf_pct")
 
 
 def path(rel):
@@ -39,11 +41,50 @@ def read(rel):
 
 
 def write(rel, value):
+    with open(path(rel), "w", encoding="ascii") as f:
+        f.write(f"{value}\n")
+
+
+def cpu_state():
+    return tuple(read(f"{PSTATE}/{key}") for key in CPU_KEYS)
+
+
+def validate_cpu(values):
+    turbo, low, high = values
+    if turbo not in ("0", "1"):
+        fail("no_turbo must be 0 or 1")
+    if not all(v.isascii() and v.isdigit() and len(v) <= 3 and str(int(v)) == v
+               for v in (low, high)) or not 0 <= int(low) <= int(high) <= 100:
+        fail("expected 0 <= min_perf_pct <= max_perf_pct <= 100")
+
+
+def apply_cpu(target):
+    current = cpu_state()
+    if None in current:
+        raise OSError("Controles da CPU indisponíveis")
+    # Raise the ceiling first only if the new floor exceeds the old ceiling.
+    order = (2, 1) if int(target[1]) > int(current[2]) else (1, 2)
+    for i in (*order, 0):
+        if current[i] != target[i]:
+            write(f"{PSTATE}/{CPU_KEYS[i]}", target[i])
+    if cpu_state() != target:
+        raise OSError("O driver não aceitou os valores solicitados")
+
+
+def set_cpu(args):
+    before, target = tuple(args[:3]), tuple(args[3:])
+    validate_cpu(before)
+    validate_cpu(target)
+    if cpu_state() != before:
+        fail("Os ajustes da CPU mudaram. Confira os valores e tente novamente.")
     try:
-        with open(path(rel), "w", encoding="ascii") as f:
-            f.write(f"{value}\n")
+        apply_cpu(target)
     except OSError as exc:
-        fail(f"cannot write {rel}: {exc}")
+        try:
+            apply_cpu(before)
+        except OSError:
+            fail(f"{exc}. Não foi possível restaurar os ajustes da CPU.")
+        fail(f"{exc}. Ajustes anteriores mantidos.")
 
 
 def main(argv):
@@ -51,7 +92,9 @@ def main(argv):
         fail("usage: samsung-960qgk-set <key> [value]")
     key, args = argv[1], argv[2:]
 
-    if key == "battery-limit" and len(args) == 1:
+    if key == "cpu" and len(args) == 6:
+        set_cpu(args)
+    elif key == "battery-limit" and len(args) == 1:
         value = parse_int(args[0], 50, 100, "battery limit")
         write("class/power_supply/BAT1/charge_control_end_threshold", value)
     elif key == "profile" and len(args) == 1:
@@ -78,4 +121,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except OSError as exc:
+        fail(str(exc))

@@ -55,4 +55,30 @@ assert_fails "$SET" firmware-attribute unknown 1
 assert_fails "$SET" reboot
 assert_eq "$(cat "$BATT/charge_control_end_threshold")" 80 "battery limit unchanged"
 assert_eq "$(cat "$LED/brightness")" 2 "keyboard backlight unchanged"
+
+PSTATE="$tmp/devices/system/cpu/intel_pstate"
+mkdir -p "$PSTATE"
+printf '0\n' >"$PSTATE/no_turbo"
+printf '8\n' >"$PSTATE/min_perf_pct"
+printf '100\n' >"$PSTATE/max_perf_pct"
+cpu_state() {
+	echo "$(<"$PSTATE/no_turbo") $(<"$PSTATE/min_perf_pct") $(<"$PSTATE/max_perf_pct")"
+}
+"$SET" cpu 0 8 100 1 12 60
+assert_eq "$(cpu_state)" "1 12 60" "disable turbo and set both limits"
+assert_fails "$SET" cpu 0 8 100 0 10 90
+assert_fails "$SET" cpu 1 12 60 2 10 90
+assert_fails "$SET" cpu 1 12 60 0 90 10
+assert_fails "$SET" cpu 1 12 60 0 -1 90
+assert_fails "$SET" cpu 1 12 60 0 10 101
+assert_fails "$SET" cpu 1 12 60 0 1a 50
+assert_fails "$SET" cpu 1 12 60 0 50
+assert_eq "$(cpu_state)" "1 12 60" "invalid or stale changes do not write"
+"$SET" cpu 1 12 60 0 8 100
+assert_eq "$(cpu_state)" "0 8 100" "restore turbo and both limits"
+rm "$PSTATE/max_perf_pct"
+assert_fails "$SET" cpu 0 8 100 1 15 80
+assert_eq "$(<"$PSTATE/no_turbo")" 0 "missing controls prevent partial changes"
+test ! -e "$PSTATE/max_perf_pct"
+
 echo "gui-set tests passed"

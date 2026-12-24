@@ -25,6 +25,8 @@ BATTERY_LIMIT = f"{BATTERY_DIR}/charge_control_end_threshold"
 PROFILE = "firmware/acpi/platform_profile"
 KBD = "class/leds/samsung-galaxybook::kbd_backlight"
 ATTR_DIR = "class/firmware-attributes/samsung-galaxybook/attributes"
+CPU = "devices/system/cpu"
+CPU_UNDO = os.path.join(GLib.get_user_runtime_dir(), "samsung-960qgk-cpu.undo")
 
 LIMITS = [
     (80, "80% (proteção máxima)"),
@@ -63,7 +65,7 @@ def read(rel):
 
 def read_int(rel):
     value = read(rel)
-    if value is None or not value.lstrip("-").isdigit():
+    if value is None or not value.removeprefix("-").isdigit():
         return None
     return int(value)
 
@@ -88,6 +90,42 @@ def read_cpu_temp():
         if read(f"{rel}/type") == "x86_pkg_temp":
             temp = read_int(f"{rel}/temp")
             return None if temp is None else temp // 1000
+    return None
+
+
+def read_cpu_mhz():
+    base = f"{CPU}/cpufreq"
+    try:
+        policies = os.listdir(os.path.join(SYSFS, base))
+    except OSError:
+        return None
+    samples = []
+    for policy in policies:
+        if policy.startswith("policy"):
+            khz = read_int(f"{base}/{policy}/scaling_cur_freq")
+            if khz is not None and khz > 0:
+                samples.append(khz)
+    return round(sum(samples) / len(samples) / 1000) if samples else None
+
+
+def read_cpu_settings():
+    turbo, low, high = (
+        read_int(f"{CPU}/intel_pstate/{key}")
+        for key in ("no_turbo", "min_perf_pct", "max_perf_pct")
+    )
+    if turbo in (0, 1) and low is not None and high is not None and 0 <= low <= high <= 100:
+        return turbo, low, high
+    return None
+
+
+def read_cpu_undo():
+    try:
+        with open(CPU_UNDO, encoding="ascii") as f:
+            values = tuple(map(int, f.read(64).split()))
+    except (OSError, ValueError):
+        return None
+    if len(values) == 6 and values[0] in (0, 1) and 0 <= values[1] <= values[2] <= 100:
+        return values[:3], values[3:]
     return None
 
 
@@ -124,6 +162,36 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.profile_row.connect("notify::selected", self._on_profile_changed)
         performance.add(self.profile_row)
 
+        self._cpu_current = None
+        self._cpu_undo = read_cpu_undo()
+        self._cpu_busy = False
+        self._monitor_id = None
+        self.cpu_group = Adw.PreferencesGroup(title="Processador")
+        page.add(self.cpu_group)
+        self.turbo = Adw.SwitchRow(title="Turbo Boost")
+        self.turbo.connect("notify::active", self._cpu_edited)
+        self.cpu_group.add(self.turbo)
+        self.cpu_min = Adw.SpinRow.new_with_range(0, 100, 1)
+        self.cpu_max = Adw.SpinRow.new_with_range(0, 100, 1)
+        for row, title in ((self.cpu_min, "Desempenho mínimo (%)"),
+                           (self.cpu_max, "Desempenho máximo (%)")):
+            row.set_title(title)
+            row.connect("notify::value", self._cpu_edited)
+            self.cpu_group.add(row)
+
+        actions = Gtk.Box(spacing=8, margin_top=8, halign=Gtk.Align.END)
+        self.restore_cpu = Gtk.Button(label="Restaurar anterior")
+        self.apply_cpu = Gtk.Button(label="Aplicar")
+        self.apply_cpu.add_css_class("suggested-action")
+        self.restore_cpu.connect("clicked", self._submit_cpu, True)
+        self.apply_cpu.connect("clicked", self._submit_cpu, False)
+        actions.append(self.restore_cpu)
+        actions.append(self.apply_cpu)
+        self.cpu_group.add(actions)
+        self.connect("map", self._start_monitor)
+        self.connect("unmap", self._stop_monitor)
+        self.connect("close-request", lambda *_: self._cpu_busy)
+
         keyboard = Adw.PreferencesGroup(title="Teclado")
         page.add(keyboard)
         self.kbd_row = Adw.ComboRow(title="Luz do teclado")
@@ -152,6 +220,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         try:
             self._refresh_battery()
             self._refresh_profile()
+            self._refresh_cpu()
             self._refresh_keyboard()
             self._refresh_firmware()
         finally:
@@ -187,14 +256,79 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.profile_row.set_selected(values.index(profile) if profile in values else 0)
         self.profile_row.set_sensitive(profile in values)
 
-        parts = []
+    def _start_monitor(self, *_args):
+        self._read_sensors()
+        self._monitor_id = GLib.timeout_add_seconds(2, self._read_sensors)
+
+    def _stop_monitor(self, *_args):
+        if self._monitor_id is not None:
+            GLib.source_remove(self._monitor_id)
+            self._monitor_id = None
+
+    def _read_sensors(self):
         rpm = read_fan_rpm()
-        if rpm is not None:
-            parts.append(f"Ventoinha {rpm} RPM")
+        self.profile_row.set_subtitle(f"Ventoinha: {rpm} RPM" if rpm is not None else "")
         temp = read_cpu_temp()
-        if temp is not None:
-            parts.append(f"CPU {temp} °C")
-        self.profile_row.set_subtitle(" · ".join(parts) or "indisponível")
+        mhz = read_cpu_mhz()
+        temperature = f"{temp} °C" if temp is not None else "Temperatura indisponível"
+        frequency = f"Frequência média: {mhz} MHz" if mhz is not None else "Frequência indisponível"
+        self.cpu_group.set_description(f"{temperature} · {frequency}")
+        return GLib.SOURCE_CONTINUE
+
+    def _cpu_target(self):
+        return (int(not self.turbo.get_active()),
+                int(self.cpu_min.get_value()), int(self.cpu_max.get_value()))
+
+    def _refresh_cpu(self, force=False):
+        if self._cpu_busy:
+            return
+        current = read_cpu_settings()
+        if current is not None and (force or current != self._cpu_current):
+            self.turbo.set_active(current[0] == 0)
+            self.cpu_min.set_value(current[1])
+            self.cpu_max.set_value(current[2])
+        self._cpu_current = current
+        self._cpu_edited()
+
+    def _cpu_edited(self, *_args):
+        available = self._cpu_current is not None
+        enabled = available and not self._cpu_busy
+        for row in (self.turbo, self.cpu_min, self.cpu_max):
+            row.set_sensitive(enabled)
+        self.turbo.set_subtitle("" if available else "Controles da CPU indisponíveis")
+        target = self._cpu_target()
+        valid = target[1] <= target[2]
+        self.cpu_min.set_subtitle("" if valid else "O mínimo não pode superar o máximo.")
+        self.apply_cpu.set_label("Aguarde…" if self._cpu_busy else "Aplicar")
+        self.apply_cpu.set_sensitive(enabled and valid and target != self._cpu_current)
+        can_restore = self._cpu_undo is not None and self._cpu_undo[1] == self._cpu_current
+        self.restore_cpu.set_sensitive(enabled and can_restore)
+        if can_restore:
+            turbo, low, high = self._cpu_undo[0]
+            state = "desligado" if turbo else "ligado"
+            self.restore_cpu.set_tooltip_text(f"Turbo {state}, mínimo {low}%, máximo {high}%")
+        else:
+            self.restore_cpu.set_tooltip_text("Nenhum ajuste anterior nesta sessão")
+
+    def _submit_cpu(self, _button, restore):
+        before = self._cpu_current
+        target = self._cpu_undo[0] if restore else self._cpu_target()
+        self._cpu_busy = True
+        self._cpu_edited()
+
+        def finished(success):
+            self._cpu_busy = False
+            if success:
+                self._cpu_undo = None if restore else (before, target)
+                data = "" if restore else " ".join(map(str, before + target))
+                try:
+                    GLib.file_set_contents(CPU_UNDO, data.encode("ascii"))
+                except GLib.Error:
+                    self.toast.add_toast(Adw.Toast.new("Não foi possível salvar o histórico da CPU."))
+            self._refresh_cpu(force=True)
+
+        message = "Ajustes anteriores restaurados" if restore else "Ajustes da CPU aplicados"
+        self._run(("pkexec", HELPER, "cpu", *map(str, before + target)), message, finished)
 
     def _refresh_keyboard(self):
         brightness = read_int(f"{KBD}/brightness")
@@ -246,7 +380,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _write(self, args, ok_message):
         self._run(("pkexec", HELPER, *args), ok_message)
 
-    def _run(self, argv, ok_message):
+    def _run(self, argv, ok_message, finished=None):
         def worker():
             try:
                 proc = subprocess.run(
@@ -256,13 +390,17 @@ class SettingsWindow(Adw.ApplicationWindow):
                 error = (proc.stderr or proc.stdout).strip()
             except FileNotFoundError:
                 code, error = 127, f"{argv[0]} não encontrado"
+            except OSError as exc:
+                code, error = 126, str(exc)
             except subprocess.TimeoutExpired:
                 code, error = 124, "tempo esgotado"
-            GLib.idle_add(self._run_done, code, error, ok_message)
+            GLib.idle_add(self._run_done, code, error, ok_message, finished)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _run_done(self, code, error, ok_message):
+    def _run_done(self, code, error, ok_message, finished):
+        if finished is not None:
+            finished(code == 0)
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
         elif "dismissed" in error.lower() or "not authorized" in error.lower():

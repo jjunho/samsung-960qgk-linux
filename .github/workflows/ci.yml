@@ -27,7 +27,9 @@ jobs:
         run: ./tests/thermal-guard-test.sh
 
       - name: gui helper
-        run: ./tests/gui-set-test.sh
+        run: |
+          ./tests/gui-set-test.sh
+          python3 tests/test_cpu.py
 
       - name: keyboard backlight automation
         run: ./tests/kbd-backlight-test.sh

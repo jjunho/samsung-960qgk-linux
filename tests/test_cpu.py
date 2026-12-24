@@ -1,0 +1,131 @@
+import os
+import runpy
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+GUI = Path(__file__).resolve().parents[1] / 'gui'
+HELPER = GUI / 'samsung-960qgk-set'
+
+
+class CpuTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cpu = self.root / 'devices/system/cpu'
+        self.pstate = self.cpu / 'intel_pstate'
+        self.pstate.mkdir(parents=True)
+        self.env = patch.dict(os.environ, SYSFS_ROOT=tmp.name)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.helper = runpy.run_path(str(HELPER))
+        self.keys = self.helper['CPU_KEYS']
+        for key, value in zip(self.keys, ('0', '8', '100')):
+            (self.pstate / key).write_text(value)
+
+    def test_disjoint_ranges(self):
+        def check_write(rel, value):
+            self.helper['write'](rel, value)
+            _, low, high = self.helper['cpu_state']()
+            self.assertLessEqual(int(low), int(high))
+
+        apply = self.helper['apply_cpu']
+        with patch.dict(apply.__globals__, write=check_write):
+            for target in [('0', '8', '20'), ('0', '80', '90'), ('1', '10', '10')]:
+                apply(target)
+                self.assertEqual(self.helper['cpu_state'](), target)
+
+    def test_partial_failure_and_silent_clamp(self):
+        before = ('0', '8', '100')
+        for failure in ('denied', 'clamped'):
+            def write(rel, value):
+                if rel.endswith('no_turbo') and value == '1':
+                    if failure == 'denied':
+                        raise PermissionError('denied')
+                    return
+                self.helper['write'](rel, value)
+
+            change = self.helper['set_cpu']
+            with patch.dict(change.__globals__, write=write), patch('sys.stderr'):
+                with self.assertRaises(SystemExit):
+                    change(before + ('1', '25', '70'))
+            self.assertEqual(self.helper['cpu_state'](), before)
+
+    @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
+    def test_window(self):
+        gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookTest')
+        Adw, GLib = gui['Adw'], gui['GLib']
+        Adw.init()
+        window = gui['SettingsWindow']
+        undo = str(self.root / 'cpu.undo')
+        zone = self.root / 'class/thermal/thermal_zone7'
+        zone.mkdir(parents=True)
+        (zone / 'type').write_text('x86_pkg_temp')
+        (zone / 'temp').write_text('53000')
+        for index, value in enumerate(('2000000', '3000000', 'invalid')):
+            policy = self.cpu / 'cpufreq' / f'policy{index}'
+            policy.mkdir(parents=True)
+            (policy / 'scaling_cur_freq').write_text(value)
+
+        run = subprocess.run
+
+        def fake_pkexec(args, **kwargs):
+            self.assertEqual(args[:3], ['pkexec', gui['HELPER'], 'cpu'])
+            return run([str(HELPER), *args[2:]], **kwargs)
+
+        def submit(button):
+            self.assertTrue(button.get_sensitive())
+            button.emit('clicked')
+            self.assertFalse(w.apply_cpu.get_sensitive())
+            self.assertFalse(w.restore_cpu.get_sensitive())
+            deadline = GLib.get_monotonic_time() + 5_000_000
+            while w._cpu_busy and GLib.get_monotonic_time() < deadline:
+                GLib.MainContext.default().iteration(False)
+                GLib.usleep(5000)
+            self.assertFalse(w._cpu_busy)
+
+        with patch.dict(window.__init__.__globals__, CPU_UNDO=undo), \
+                patch('subprocess.run', side_effect=fake_pkexec) as calls:
+            w = window(None)
+            w.present()
+            self.assertIsNotNone(w._monitor_id)
+            self.assertEqual(w.cpu_group.get_description(), '53 °C · Frequência média: 2500 MHz')
+            self.assertTrue(w.turbo.get_active())
+            self.assertFalse(w.restore_cpu.get_sensitive())
+            w.turbo.set_active(False)
+            w.cpu_min.set_value(80)
+            w.cpu_max.set_value(60)
+            self.assertFalse(w.apply_cpu.get_sensitive())
+            w.cpu_min.set_value(20)
+            w.refresh()
+            self.assertEqual(w._cpu_target(), (1, 20, 60))
+            calls.assert_not_called()
+            submit(w.apply_cpu)
+            self.assertEqual(gui['read_cpu_settings'](), (1, 20, 60))
+            w.close()
+            self.assertIsNone(w._monitor_id)
+            w = window(None)
+            submit(w.restore_cpu)
+            self.assertEqual(gui['read_cpu_settings'](), (0, 8, 100))
+            self.assertFalse(w.restore_cpu.get_sensitive())
+            self.assertEqual(calls.call_count, 2)
+            w.turbo.set_active(False)
+            (self.pstate / 'max_perf_pct').write_text('75')
+            submit(w.apply_cpu)
+            self.assertEqual(w._cpu_target(), (0, 8, 75))
+            self.assertFalse(w.restore_cpu.get_sensitive())
+            self.assertFalse(w.apply_cpu.get_sensitive())
+            (self.pstate / 'max_perf_pct').unlink()
+            (zone / 'temp').unlink()
+            w.refresh()
+            w._read_sensors()
+            self.assertFalse(w.turbo.get_sensitive())
+            self.assertIn('Temperatura indisponível', w.cpu_group.get_description())
+            w.destroy()
+
+
+if __name__ == '__main__':
+    unittest.main()
