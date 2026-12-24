@@ -8,9 +8,38 @@ if [ "$(id -u)" -ne 0 ]; then
 	exit 1
 fi
 
-PROFILE=/sys/firmware/acpi/platform_profile
+PROFILE=${SYSFS_ROOT:-/sys}/firmware/acpi/platform_profile
 
-systemctl disable --now samsung-thermal-guard.service 2>/dev/null || true
+# Stop the user's writers before removing their helper. Never follow paths
+# inside a user-controlled home directory as root.
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+	home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+	runtime="/run/user/$(id -u "$SUDO_USER")"
+	as_user() {
+		runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" "$@"
+	}
+	for unit in samsung-audio-route samsung-kbd-backlight samsung-power-profiles; do
+		file="$home/.config/systemd/user/$unit.service"
+		if [ -f "$file" ]; then
+			as_user systemctl --user disable --now "$unit.service"
+			as_user rm -f "$file"
+		fi
+	done
+	as_user rm -f "$home/.local/bin/galaxy_profiles.py" \
+		"$home/.local/bin/samsung-audio-route" \
+		"$home/.local/bin/samsung-kbd-backlight" \
+		"$home/.local/bin/samsung-960qgk-settings" \
+		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \
+		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
+	as_user systemctl --user daemon-reload
+	echo "removed the user services and GUI for $SUDO_USER"
+else
+	echo "no desktop user specified; removing system components only" >&2
+fi
+
+if [ -f /etc/systemd/system/samsung-thermal-guard.service ]; then
+	systemctl disable --now samsung-thermal-guard.service
+fi
 rm -f /etc/systemd/system/samsung-thermal-guard.service
 systemctl daemon-reload
 rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode \
@@ -29,29 +58,4 @@ else
 	echo "warning: $PROFILE is not writable; PL1 keeps the governor's last value" >&2
 fi
 
-# The audio supervisor is a per-user unit; remove it for the invoking user.
-if [ -n "${SUDO_USER:-}" ]; then
-	home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
-	uid=$(id -u "$SUDO_USER")
-	runtime="/run/user/$uid"
-	rmunit() {
-		runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="$runtime" systemctl --user "$@"
-	}
-	rmunit disable --now samsung-audio-route.service >/dev/null 2>&1 || true
-	rmunit disable --now samsung-kbd-backlight.service >/dev/null 2>&1 || true
-	rmunit disable --now samsung-power-profiles.service >/dev/null 2>&1 || true
-	rm -f "$home/.config/systemd/user/samsung-power-profiles.service" \
-		"$home/.local/bin/galaxy_profiles.py"
-	rm -f "$home/.config/systemd/user/samsung-audio-route.service" "$home/.local/bin/samsung-audio-route"
-	rm -f "$home/.config/systemd/user/samsung-kbd-backlight.service" \
-		"$home/.local/bin/samsung-kbd-backlight" \
-		"$home/.local/bin/samsung-960qgk-settings" \
-		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \
-		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
-	rmunit daemon-reload >/dev/null 2>&1 || true
-	echo "removed the user services and GUI for $SUDO_USER"
-else
-	echo "SUDO_USER is unset; remove the samsung-audio-route user unit manually if installed" >&2
-fi
-
-echo "removed service and CLI. Display profiles in ~/.local/share/color/icc/samsung and colord entries are left untouched."
+echo "removed system components; user settings, EasyEffects presets and display profiles were preserved"

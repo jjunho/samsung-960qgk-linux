@@ -4,10 +4,11 @@
 set -uo pipefail
 
 rc=0
+SYSFS=${SYSFS_ROOT:-/sys}
 
 echo "== identity"
-BOARD=$(cat /sys/class/dmi/id/board_name 2>/dev/null)
-printf 'model   : %s %s\n' "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" "$(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+BOARD=$(cat "$SYSFS/class/dmi/id/board_name" 2>/dev/null)
+printf 'model   : %s %s\n' "$(cat "$SYSFS/class/dmi/id/sys_vendor" 2>/dev/null)" "$(cat "$SYSFS/class/dmi/id/product_name" 2>/dev/null)"
 printf 'board   : %s\n' "$BOARD"
 printf 'kernel  : %s\n' "$(uname -r)"
 case "$BOARD" in
@@ -19,10 +20,10 @@ NT960QGK*) ;;
 esac
 
 echo "== power"
-printf 'profile : %s\n' "$(cat /sys/firmware/acpi/platform_profile 2>/dev/null)"
+printf 'profile : %s\n' "$(cat "$SYSFS/firmware/acpi/platform_profile" 2>/dev/null)"
 command -v powerprofilesctl >/dev/null && printf 'ppd     : %s\n' "$(powerprofilesctl get 2>/dev/null)"
 for rail in intel-rapl:0 intel-rapl-mmio:0; do
-	value=$(cat "/sys/class/powercap/$rail/constraint_0_power_limit_uw" 2>/dev/null) || value=""
+	value=$(cat "$SYSFS/class/powercap/$rail/constraint_0_power_limit_uw" 2>/dev/null) || value=""
 	if [ "$rail" = intel-rapl:0 ]; then
 		label=msr
 	else
@@ -51,12 +52,37 @@ if ! command -v samsung-mode >/dev/null; then
 	rc=1
 fi
 
+echo "== desktop"
+for file in /usr/local/libexec/samsung-960qgk-set "$HOME/.local/bin/samsung-960qgk-settings" \
+	"$HOME/.local/bin/samsung-kbd-backlight"; do
+	if [ ! -x "$file" ]; then
+		echo "missing executable: $file" >&2
+		rc=1
+	fi
+done
+for file in "$HOME/.local/bin/galaxy_profiles.py" \
+	"$HOME/.local/share/applications/samsung-960qgk-settings.desktop" \
+	"$HOME/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"; do
+	if [ ! -r "$file" ]; then
+		echo "missing desktop file: $file" >&2
+		rc=1
+	fi
+done
+for unit in samsung-kbd-backlight.service samsung-power-profiles.service; do
+	if systemctl --user is-enabled --quiet "$unit" && systemctl --user is-active --quiet "$unit"; then
+		echo "$unit: active (enabled)"
+	else
+		echo "$unit is not enabled and active; run ./scripts/install-user.sh in GNOME" >&2
+		rc=1
+	fi
+done
+
 echo "== thermal"
-for z in /sys/class/thermal/thermal_zone*/; do
+for z in "$SYSFS"/class/thermal/thermal_zone*/; do
 	t=$(cat "$z/type" 2>/dev/null)
 	case "$t" in SNS1 | SNS2 | SNS3 | TCPU | x86_pkg_temp) printf '%-12s %s C\n' "$t" "$(( $(cat "$z/temp" 2>/dev/null || echo 0) / 1000 ))" ;; esac
 done
-for h in /sys/class/hwmon/hwmon*; do
+for h in "$SYSFS"/class/hwmon/hwmon*; do
 	[ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ] && printf 'fan          %s RPM\n' "$(cat "$h/fan1_input" 2>/dev/null)"
 done
 
@@ -74,6 +100,10 @@ if ! pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx easyeffect
 fi
 
 echo "== display"
+if ! compgen -G "${XDG_DATA_HOME:-$HOME/.local/share}/color/icc/samsung/*.icm" >/dev/null; then
+	echo "no optional Samsung ICC profiles installed"
+	exit "$rc"
+fi
 DEV=$(LC_ALL=C colormgr get-devices 2>/dev/null | sed -n 's/^Object Path:[[:space:]]*\(\/org\/freedesktop\/ColorManager\/devices\/xrandr_Samsung[^[:space:]]*\)/\1/p' | head -1)
 if [ -n "$DEV" ]; then
 	default_profile=$(LC_ALL=C colormgr device-get-default-profile "$DEV" 2>/dev/null | sed -n 's/^Title:[[:space:]]*//p' | head -1)

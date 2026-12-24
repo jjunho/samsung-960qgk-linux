@@ -11,7 +11,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # The ceilings and sysfs paths are specific to this model. Refuse to install
 # the governor on anything else unless the caller insists.
-BOARD=$(cat /sys/class/dmi/id/board_name 2>/dev/null || true)
+BOARD=$(cat "${SYSFS_ROOT:-/sys}/class/dmi/id/board_name" 2>/dev/null || true)
 case "$BOARD" in
 NT960QGK*) ;;
 *)
@@ -23,6 +23,13 @@ NT960QGK*) ;;
 	echo "warning: installing on '${BOARD:-unknown}' because FORCE=1" >&2
 	;;
 esac
+
+for command in systemctl python3 pkexec powerprofilesctl; do
+	if ! command -v "$command" >/dev/null; then
+		echo "missing $command; install the prerequisites in README.md first" >&2
+		exit 1
+	fi
+done
 
 install -Dm755 "$ROOT/scripts/samsung-thermal-guard.sh" /usr/local/sbin/samsung-thermal-guard.sh
 install -Dm755 "$ROOT/scripts/samsung-mode" /usr/local/bin/samsung-mode
@@ -42,5 +49,5 @@ echo "  /usr/local/libexec/samsung-960qgk-set"
 echo "  /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules"
 echo "  /etc/systemd/system/samsung-thermal-guard.service (enabled)"
 echo
-echo "the display profiles are per-user, run as your user:"
+echo "run the desktop setup as your user, without sudo:"
 echo "  $ROOT/scripts/install-user.sh"

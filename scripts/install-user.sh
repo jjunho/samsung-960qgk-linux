@@ -1,11 +1,31 @@
 #!/usr/bin/env bash
-# User-level setup: display ICC profiles and EasyEffects routing.
+# Install the launcher, desktop services and optional display and audio presets.
 # Run as the desktop user (no root).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
-"$ROOT/scripts/install-icc.sh"
+if [ "$(id -u)" -eq 0 ]; then
+	echo "run $0 as the desktop user, without sudo" >&2
+	exit 1
+fi
+if [ ! -x /usr/local/libexec/samsung-960qgk-set ]; then
+	echo "run sudo ./install.sh first" >&2
+	exit 1
+fi
+if ! python3 -c 'import gi; gi.require_version("Adw", "1"); from gi.repository import Adw; Adw.AlertDialog'; then
+	echo "install python3-gi, gir1.2-gtk-4.0 and gir1.2-adw-1 (libadwaita 1.5 or newer)" >&2
+	exit 1
+fi
+systemctl --user daemon-reload
+
+if compgen -G "$ROOT/vendor/samsung/icc/*.icm" >/dev/null; then
+	if ! "$ROOT/scripts/install-icc.sh"; then
+		echo "warning: optional ICC setup failed; retry with ./scripts/install-icc.sh" >&2
+	fi
+else
+	echo "no local Samsung ICC files; skipping optional display setup"
+fi
 
 # Install EasyEffects 8 output presets and speaker autoload rule for the 960QGK.
 if [ -d "$ROOT/easyeffects/output" ]; then
@@ -25,7 +45,6 @@ if systemctl --user is-enabled samsung-audio-route.service >/dev/null 2>&1; then
 	systemctl --user disable --now samsung-audio-route.service >/dev/null 2>&1 || true
 fi
 rm -f "$HOME/.config/systemd/user/samsung-audio-route.service" "$HOME/.local/bin/samsung-audio-route"
-systemctl --user daemon-reload 2>/dev/null || true
 
 # If a previous version left the virtual sink as the default, hand the default
 # back to a real output so the desktop volume keys control that device again.
@@ -64,16 +83,14 @@ EOF
 fi
 install -Dm644 "$ROOT/systemd/samsung-kbd-backlight.service" \
 	"$HOME/.config/systemd/user/samsung-kbd-backlight.service"
-systemctl --user daemon-reload 2>/dev/null || true
-systemctl --user enable --now samsung-kbd-backlight.service >/dev/null 2>&1 || true
 
 # The monitor only applies presets after the user enables them in Galaxy Book.
 install -Dm644 "$ROOT/gui/galaxy_profiles.py" "$HOME/.local/bin/galaxy_profiles.py"
 install -Dm644 "$ROOT/systemd/samsung-power-profiles.service" \
 	"$HOME/.config/systemd/user/samsung-power-profiles.service"
 systemctl --user daemon-reload
-systemctl --user enable samsung-power-profiles.service
-systemctl --user restart samsung-power-profiles.service
+systemctl --user enable samsung-kbd-backlight.service samsung-power-profiles.service
+systemctl --user restart samsung-kbd-backlight.service samsung-power-profiles.service
 
 # Settings GUI: user launcher, app-grid entry and icon.
 install -Dm755 "$ROOT/gui/samsung-960qgk-settings" "$HOME/.local/bin/samsung-960qgk-settings"
@@ -87,4 +104,4 @@ sed -e "s|@EXEC@|$HOME/.local/bin/samsung-960qgk-settings|g" \
 update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 
-echo "user setup done: ICC attached; EasyEffects moves streams to its sink automatically; Galaxy Book settings GUI and keyboard backlight daemon installed"
+echo "installed Galaxy Book, keyboard backlight automation and the power profile monitor"

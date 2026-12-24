@@ -6,6 +6,6 @@ Comment=Limite de carga da bateria, perfis de energia, luz do teclado e atributo
 Exec=@EXEC@
 Icon=@ICON@
 Terminal=false
-Categories=Settings;HardwareSettings;System;
+Categories=Settings;HardwareSettings;
 Keywords=samsung;galaxy;book;bateria;battery;proteção;teclado;desempenho;firmware;
 StartupNotify=true
