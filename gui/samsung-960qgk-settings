@@ -106,6 +106,30 @@ def battery_reading(status, samples):
     return title, f"Autonomia estimada: {duration}"
 
 
+def battery_health():
+    design = read_int(f"{BATTERY_DIR}/charge_full_design")
+    full = read_int(f"{BATTERY_DIR}/charge_full")
+
+    def capacity_text(value):
+        if value is None or value <= 0:
+            return "Indisponível"
+        return f"{value / 1000:,.0f} mAh".replace(",", ".")
+
+    def percent(value):
+        return f"{value:.1f}".removesuffix(".0").replace(".", ",") + "%"
+
+    summary = "Saúde indisponível"
+    maximum = capacity_text(full)
+    if design and design > 0 and full and full > 0:
+        # The gauge can report more than the nominal capacity, even after many cycles.
+        ratio = full * 100 / design
+        health = min(100, round(ratio, 1))
+        summary = f"{percent(health)} · {percent(100 - health)} de desgaste estimado"
+        if full > design:
+            maximum += f" · {percent(ratio)} da capacidade nominal"
+    return summary, capacity_text(design), maximum
+
+
 def read_fan_rpm():
     base = os.path.join(SYSFS, "class/hwmon")
     if not os.path.isdir(base):
@@ -222,6 +246,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._discharge_samples = deque(maxlen=15)
         self.power_row = Adw.ActionRow()
         battery.add(self.power_row)
+        self.health_row = Adw.ExpanderRow(title="Saúde da bateria")
+        self.design_row = Adw.ActionRow(title="Capacidade de fábrica")
+        self.full_row = Adw.ActionRow(title="Capacidade máxima atual")
+        self.health_row.add_row(self.design_row)
+        self.health_row.add_row(self.full_row)
+        battery.add(self.health_row)
 
         performance = Adw.PreferencesGroup(title="Desempenho")
         page.add(performance)
@@ -332,6 +362,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         if limit in self._limit_values:
             self.limit_row.set_selected(self._limit_values.index(limit))
         self.limit_row.set_sensitive(limit is not None)
+        summary, design, maximum = battery_health()
+        self.health_row.set_subtitle(summary)
+        self.design_row.set_subtitle(design)
+        self.full_row.set_subtitle(maximum)
 
     def _read_battery(self):
         parts = []
@@ -342,8 +376,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         if status:
             parts.append(BATTERY_STATUS.get(status, status))
         cycles = read_int(f"{BATTERY_DIR}/cycle_count")
-        if cycles is not None:
-            parts.append(f"{cycles} ciclos")
+        if cycles is not None and cycles > 0:
+            parts.append("1 ciclo" if cycles == 1 else f"{cycles} ciclos")
         self.battery_row.set_subtitle(" · ".join(parts) or "indisponível")
         title, estimate = battery_reading(status, self._discharge_samples)
         self.power_row.set_title(title)
