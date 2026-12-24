@@ -11,17 +11,21 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: shellcheck
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
+          timeout 120s sudo apt-get update
+          timeout 120s sudo apt-get install -y shellcheck
           shellcheck -S warning install.sh uninstall.sh verify.sh \
             scripts/*.sh scripts/samsung-mode tests/*.sh
 
       - name: python syntax
-        run: python3 -m py_compile scripts/extract-dtt.py scripts/samsung-kbd-backlight gui/samsung-960qgk-set gui/samsung-960qgk-settings
+        run: |
+          python3 -m py_compile scripts/extract-dtt.py scripts/samsung-kbd-backlight \
+            gui/samsung-960qgk-set gui/samsung-960qgk-settings gui/galaxy_profiles.py
 
       - name: thermal governor
         run: ./tests/thermal-guard-test.sh
@@ -29,8 +33,17 @@ jobs:
       - name: gui helper
         run: |
           ./tests/gui-set-test.sh
-          python3 tests/test_cpu.py
-          python3 tests/test_profiles.py
+          python3 tests/test_profiles.py -v
 
       - name: keyboard backlight automation
         run: ./tests/kbd-backlight-test.sh
+
+  ubuntu-desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Ubuntu 26.04 install, GTK window, CPU and uninstall
+        run: ./tests/ubuntu-test.sh
