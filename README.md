@@ -1,13 +1,13 @@
 # Samsung Galaxy Book4 Pro 360 (NT960QGK) on Linux
 
-Linux fixes and reverse-engineering notes for the Samsung Galaxy Book4 Pro 360
-`NT960QGK-KC71G` (Intel Core Ultra 7 155H, Meteor Lake, 14 GiB, Intel Arc,
-Realtek ALC298 + 4x MAX98390, Samsung SDC4187 OLED). Verified on Ubuntu 26.04,
-kernel 7.0.0-38.
+**Galaxy Book** is a GNOME settings app for the Samsung Galaxy Book4 Pro 360
+`NT960QGK-KC71G`. It uses controls exposed by Linux. You don't need Windows
+files, a firmware update or a BIOS modification to use the app.
 
-The goal is not to replace the distribution packages: it is to keep the
-device-specific pieces that Samsung ships only for Windows in one reproducible
-place.
+The reference laptop runs Ubuntu 26.04 LTS (kernel 7.0) with an Intel Core
+Ultra 7 155H, 14 GiB of memory, Intel Arc graphics, Realtek ALC298 audio,
+four MAX98390 amplifiers and a Samsung SDC4187 OLED panel. The measurements
+and reverse-engineering notes in `docs/` are reference material, not setup steps.
 
 ## What is here
 
@@ -17,7 +17,8 @@ place.
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
 | `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, the keyboard backlight service, and legacy supervisor cleanup | working |
-| `gui/samsung-960qgk-settings` | small GTK4/libadwaita window (battery charge limit, 4 EC profiles, keyboard backlight, firmware attributes) with a GNOME app-grid entry; writes go through the root-owned `samsung-960qgk-set` helper allowed by a polkit rule | working |
+| `gui/samsung-960qgk-settings` | GTK4/libadwaita window for battery readings, charge limits, energy profiles, manual CPU controls, keyboard lighting and system settings | working |
+| `gui/galaxy_profiles.py` | Optional switching between saved AC and battery settings, with readback and rollback on failure | working |
 | `scripts/samsung-kbd-backlight` | keyboard backlight automation: idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
 | `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles, panel ColorEngine configs, DAX3/APO audio tuning, Samsung Update catalog and the Intel DTT DataVault from this unit's own Windows partition | reference |
@@ -28,29 +29,43 @@ DKMS packages this machine needs; see [docs/audio.md](docs/audio.md).
 
 ## Quick start (fresh distribution)
 
-Prerequisites (Ubuntu 26.04 or a distro with kernel >= 7.0 and the
-`samsung-galaxybook` platform driver):
+Use Ubuntu 26.04 Desktop with GNOME, systemd and the `samsung-galaxybook`
+kernel driver. Run these commands from your normal desktop session, not a
+root shell. The private repository requires GitHub access.
 
 ```bash
-sudo apt install power-profiles-daemon colord python3 easyeffects iio-sensor-proxy
-```
-
-Speaker amps (MAX98390) and the IPU6 camera need the community DKMS fixes:
-
-- https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes
-
-Install this project:
-
-```bash
-git clone https://github.com/jjunho/samsung-960qgk-linux ~/samsung-960qgk-linux
-cd ~/samsung-960qgk-linux
-sudo ./install.sh            # thermal governor + samsung-mode (NT960QGK only)
-./scripts/install-user.sh    # ICC profiles, EasyEffects presets & cleanup
+sudo apt update
+sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+  pkexec polkitd power-profiles-daemon desktop-file-utils kmod
+git clone -b master git@github.com:jjunho/samsung-960qgk-linux.git
+cd samsung-960qgk-linux
+sudo ./install.sh
+./scripts/install-user.sh
 ./verify.sh
 ```
 
-`install.sh` refuses to install on a board that is not `NT960QGK*`; set
-`FORCE=1` only if you know the sysfs paths and DTT ceilings apply.
+The system installer checks for an `NT960QGK*` board, installs the CLI,
+privileged helper and polkit rule, and **starts the thermal governor**.
+The user installer adds the launcher, starts the keyboard and power profile
+services, and copies the EasyEffects presets. Automatic power switching is
+off until you enable it. Open **Galaxy Book** from the GNOME app grid or
+run `~/.local/bin/samsung-960qgk-settings`.
+
+For an update, close the app, run `git pull --ff-only` from `master`, then
+repeat the two install commands and `./verify.sh`. This preserves your
+keyboard and power settings. The installer replaces the bundled EasyEffects
+preset files, so save any edits under different names.
+
+### Optional desktop integrations
+
+Samsung colour profiles are local files. If absent, the installer skips them.
+To add them later, install `colord`, supply your own [vendor data](#vendor-data)
+and run `./scripts/install-icc.sh` as the desktop user.
+
+For audio processing, install `easyeffects` and `pulseaudio-utils` (`pactl`).
+The speaker and camera fixes for this unit are documented separately in
+[the community DKMS project](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes).
+They are not prerequisites for opening the settings app.
 
 EasyEffects 8 already sends every output stream to its virtual sink
 ("Process all outputs", enabled by default in Preferences). The default sink
@@ -60,11 +75,17 @@ slider and media keys control. Do **not** set `easyeffects_sink` as the default
 stop working. The EasyEffects sink volume is a second gain stage; set it to
 100% once if you want the desktop slider to cover the full range.
 
-`install.sh` and `install-user.sh` are idempotent. `uninstall.sh` removes the
-service, the CLI and any legacy per-user audio supervisor, hands PL1 back to
-the EC and leaves colord profiles alone. `verify.sh` exits non-zero when the
-model, the governor service or CLI, a virtual sink set as the default output,
-or the display profile is missing.
+### Uninstall
+
+Close Galaxy Book and run `sudo ./uninstall.sh` from the same user's GNOME
+session. It disables the two user services and the thermal governor, removes
+the launcher, helper, rule and CLI, then asks the platform driver to restore
+its own power limits by rewriting the current profile. Running directly as
+root without a desktop user removes only the system components.
+
+Uninstalling does not reset your charge limit, CPU settings or system switches.
+It keeps `~/.config/samsung-960qgk/`, EasyEffects presets and colour profiles
+for reuse. It does not uninstall distribution packages.
 
 ## Thermal governor
 
@@ -89,20 +110,58 @@ Measurements, policy table and rationale: [docs/power-thermal.md](docs/power-the
 
 ```bash
 samsung-mode status
-samsung-mode performance|balanced|quiet|silent
+samsung-mode quiet  # or: silent, balanced, performance
 journalctl -u samsung-thermal-guard -f
 ```
 
 ## Settings GUI
 
-`scripts/install-user.sh` installs the `Galaxy Book` launcher in the GNOME app
-grid (Settings category). It exposes the battery charge limit
-(`charge_control_end_threshold`), the four EC profiles (including `quiet`),
-the keyboard backlight (0-3) and the Samsung firmware attributes
-(`power_on_lid_open`, `block_recording`, `usb_charging`). Writes go through
-`pkexec` against the root-owned helper `/usr/local/libexec/samsung-960qgk-set`;
-`install.sh` installs it with the polkit rule that lets the active local user
-run it without a password prompt.
+The interface is in Brazilian Portuguese. The four sections are:
+
+- **Bateria**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
+  status, cycle count, charging power or battery draw, and estimated runtime
+  while discharging. Expand **Saúde da bateria** to compare design capacity
+  and current full capacity in mAh. Health is the full-to-design ratio capped
+  at 100%. Estimated wear is the remainder. Neither depends on the charge
+  limit. A reading above design capacity is shown without implying negative wear.
+- **Desempenho**: read CPU temperature, average frequency and fan RPM. Under
+  **Ajustes manuais**, the energy profile takes effect immediately. Choose
+  Econômico, Silencioso, Equilibrado or Desempenho. Set Turbo Boost and
+  minimum/maximum CPU performance percentages, then press **Aplicar**.
+  **Restaurar anterior** restores the previous CPU settings during the same
+  session if the current settings still match the last change.
+- **Teclado**: select off, low, medium or high brightness. Idle and ambient
+  light automation are [configured separately](#keyboard-backlight-automation).
+- **Sistema**: turn on when the lid opens, block microphone recording, or
+  allow USB charging while the laptop is off.
+
+Live power, CPU and fan readings refresh every two seconds. Missing
+controls are disabled. If a write fails, the dialog shows the full error,
+with selectable text and scrolling for long messages.
+
+The app reads sysfs directly. It uses `powerprofilesctl` for the three standard
+profiles and `pkexec` for quiet mode and device-specific writes. The polkit
+rule authorizes the active local user to run the root-owned, input-validating
+helper `/usr/local/libexec/samsung-960qgk-set` without a password prompt.
+
+### Automatic power profiles
+
+Under **Desempenho**, expand **Na bateria** and **Na tomada**, edit the
+energy mode, Turbo Boost and CPU limits, then choose **Salvar perfis**.
+Enable **Perfis automáticos** to use them. Defaults:
+
+| Source | Mode | Turbo Boost | CPU range |
+|---|---|---|---|
+| Battery | Econômico | Off | 8–80% |
+| AC | Equilibrado | On | 8–100% |
+
+The user service checks the power source every two seconds. It applies the
+matching preset after two consistent readings at login, when enabled, after
+a power source change or when you save a change to the current preset.
+Manual changes persist between those events. Disabling automatic switching
+leaves the current settings in place. The presets live in
+`~/.config/samsung-960qgk/power-profiles.json`. For diagnostics, run
+`journalctl --user -u samsung-power-profiles`.
 
 ## Keyboard backlight automation
 
@@ -126,10 +185,21 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 ./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
 ./tests/gui-set-test.sh         # privileged sysfs writer against a fake tree
 ./tests/kbd-backlight-test.sh   # keyboard backlight automation against a fake tree
-./verify.sh
+python3 -B tests/test_profiles.py -v
+./tests/ubuntu-test.sh          # disposable Ubuntu 26.04 container (requires Docker)
+./verify.sh                     # read-only checks on the installed laptop
 ```
 
-CI runs shellcheck, the Python syntax check and the three test suites.
+GitHub Actions runs ShellCheck, Python compilation and the regression tests.
+The Ubuntu job uses the distribution packages, no vendor data, a simulated
+sysfs tree and a stand-in for systemd. It tests installation, reinstallation,
+settings preservation, the GTK window under Xvfb, and removal. It does not
+emulate physical sensors or confirm real GNOME login or polkit authorization.
+
+Run `./verify.sh` as your desktop user to check the board, power limits,
+governor, CLI, helper, desktop files and user services. It also flags a
+virtual default audio output and checks colord when Samsung profiles have
+been installed. A missing EasyEffects sink by itself is only a warning.
 
 ## Reverse-engineering notes
 
