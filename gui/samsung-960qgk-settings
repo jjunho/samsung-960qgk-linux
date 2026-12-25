@@ -7,8 +7,10 @@ SYSFS_ROOT exists for the test suite.
 """
 
 from collections import deque
+from glob import glob
 import json
 import os
+from pathlib import Path
 import subprocess
 import threading
 
@@ -45,6 +47,9 @@ PROFILES = [
     ("performance", "Desempenho", "performance"),
 ]
 KBD_LEVELS = ["Desligada", "Baixa", "Média", "Alta"]
+KBD_CONFIG = Path.home() / ".config/samsung-960qgk/kbd-backlight.conf"
+IDLE_TIMES = {0: "Nunca", 30: "30 segundos", 60: "1 minuto", 180: "3 minutos",
+              300: "5 minutos", 600: "10 minutos"}
 FIRMWARE = [
     ("power_on_lid_open", "Ligar ao abrir a tampa"),
     ("block_recording", "Bloquear gravação (microfone)"),
@@ -217,11 +222,52 @@ def reading_row(title):
     return row, value
 
 
-def action_row(*buttons):
-    box = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=8, margin_bottom=8, margin_end=12)
-    for button in buttons:
-        box.append(button)
-    return Gtk.ListBoxRow(child=box, activatable=False, selectable=False, focusable=False)
+def keyboard_config():
+    try:
+        return KBD_CONFIG.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def keyboard_options(text):
+    values = {"idle_timeout_s": 60, "als": 0}
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in values:
+            try:
+                values[key.strip()] = int(value)
+            except ValueError:
+                continue
+    return max(0, values["idle_timeout_s"]), bool(values["als"])
+
+
+def update_keyboard_options(text, changes):
+    # Keep local thresholds, comments and unrelated settings intact.
+    lines = text.splitlines(keepends=True)
+    for key, value in changes.items():
+        replacement = f"{key} = {int(value)}\n"
+        for i in reversed(range(len(lines))):
+            if lines[i].partition("=")[0].strip() == key:
+                lines[i] = replacement
+                break
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines.append("\n")
+            lines.append(replacement)
+    return "".join(lines)
+
+
+def sensor_label(box, title):
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    caption = Gtk.Label(label=title)
+    caption.add_css_class("dim-label")
+    value = Gtk.Label()
+    value.add_css_class("title-3")
+    value.add_css_class("numeric")
+    column.append(caption)
+    column.append(value)
+    box.append(column)
+    return value
 
 
 class ProfileEditor(Adw.ExpanderRow):
@@ -257,7 +303,7 @@ class ProfileEditor(Adw.ExpanderRow):
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Galaxy Book")
-        self.set_default_size(420, 620)
+        self.set_default_size(480, 610)
         self._loading = False
         self._limit_values = []
 
@@ -267,43 +313,70 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.toast.set_child(toolbar)
         toolbar.add_top_bar(Adw.HeaderBar())
 
-        page = Adw.PreferencesPage()
-        toolbar.set_content(page)
+        self.tabs = Adw.ViewStack()
+        toolbar.add_top_bar(Adw.ViewSwitcher(stack=self.tabs, policy=Adw.ViewSwitcherPolicy.NARROW))
+        toolbar.set_content(self.tabs)
+        self._build_battery()
+        self._build_performance()
+        self._build_keyboard()
+        self._build_system()
+        self.connect("notify::is-active", self._on_active)
+        self.refresh()
+        self._preset_changed()
 
-        battery = Adw.PreferencesGroup(title="Bateria")
-        page.add(battery)
-        self.limit_row = Adw.ComboRow(title="Limite de carga")
-        self.limit_row.connect("notify::selected", self._on_limit_changed)
-        battery.add(self.limit_row)
+    def _tab(self, name, title, icon):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                      margin_top=16, margin_bottom=16, margin_start=18, margin_end=18)
+        # Keep every control reachable if the desktop uses unusually large text.
+        page = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.tabs.add_titled_with_icon(page, name, title, icon)
+        return box
+
+    def _build_battery(self):
+        page = self._tab("battery", "Bateria", "battery-symbolic")
+        battery = Adw.PreferencesGroup(title="Carga")
+        page.append(battery)
         self.battery_row = Adw.ActionRow(title="Estado da bateria")
+        self.charge = Gtk.ProgressBar(valign=Gtk.Align.CENTER, width_request=120)
+        self.battery_row.add_suffix(self.charge)
         battery.add(self.battery_row)
         self._discharge_samples = deque(maxlen=15)
         self.power_row, self.power_value = reading_row("")
         battery.add(self.power_row)
-        self.health_row = Adw.ExpanderRow(title="Saúde da bateria")
+        self.limit_row = Adw.ComboRow(title="Limite de carga")
+        self.limit_row.connect("notify::selected", self._on_limit_changed)
+        battery.add(self.limit_row)
+
+        health = Adw.PreferencesGroup(title="Capacidade")
+        page.append(health)
+        self.health_row = Adw.ActionRow(title="Saúde da bateria")
         self.design_row = Adw.ActionRow(title="Capacidade de fábrica")
         self.full_row = Adw.ActionRow(title="Capacidade máxima atual")
-        self.health_row.add_row(self.design_row)
-        self.health_row.add_row(self.full_row)
-        battery.add(self.health_row)
+        health.add(self.health_row)
+        health.add(self.design_row)
+        health.add(self.full_row)
 
-        performance = Adw.PreferencesGroup(title="Desempenho")
-        page.add(performance)
-        temperature, self.temperature = reading_row("Temperatura da CPU")
-        frequency, self.frequency = reading_row("Frequência média")
-        fan, self.fan = reading_row("Ventoinha")
-        performance.add(temperature)
-        performance.add(frequency)
-        performance.add(fan)
+    def _build_performance(self):
+        page = self._tab("performance", "Desempenho", "power-profile-performance-symbolic")
+        self.performance = Gtk.Stack(vhomogeneous=False)
+        page.append(Gtk.StackSwitcher(stack=self.performance, halign=Gtk.Align.CENTER))
+        page.append(self.performance)
 
-        self.manual = Adw.ExpanderRow(
-            title="Ajustes manuais", expanded=True,
-            subtitle="O perfil muda na hora. Para alterar a CPU, use Aplicar.",
-        )
-        performance.add(self.manual)
+        manual = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.performance.add_titled(manual, "manual", "Ajustes manuais")
+        sensors = Gtk.Box(homogeneous=True, spacing=4)
+        self.temperature = sensor_label(sensors, "CPU")
+        self.frequency = sensor_label(sensors, "Freq. média")
+        self.fan = sensor_label(sensors, "Ventoinha")
+        manual.append(sensors)
+        mode = Adw.PreferencesGroup()
+        manual.append(mode)
         self.profile_row = profile_selector()
         self.profile_row.connect("notify::selected", self._on_profile_changed)
-        self.manual.add_row(self.profile_row)
+        mode.add(self.profile_row)
+
+        cpu = Adw.PreferencesGroup(title="Processador")
+        manual.append(cpu)
 
         self._cpu_current = None
         self._cpu_undo = read_cpu_undo()
@@ -311,23 +384,26 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._monitor_id = None
         self.turbo = Adw.SwitchRow(title="Turbo Boost")
         self.turbo.connect("notify::active", self._cpu_edited)
-        self.manual.add_row(self.turbo)
+        cpu.add(self.turbo)
         self.cpu_min = Adw.SpinRow.new_with_range(0, 100, 1)
         self.cpu_max = Adw.SpinRow.new_with_range(0, 100, 1)
         for row, title in ((self.cpu_min, "Desempenho mínimo (%)"),
                            (self.cpu_max, "Desempenho máximo (%)")):
             row.set_title(title)
             row.connect("notify::value", self._cpu_edited)
-            self.manual.add_row(row)
+            cpu.add(row)
         self.restore_cpu = Gtk.Button(label="Restaurar anterior")
         self.apply_cpu = Gtk.Button(label="Aplicar")
         self.apply_cpu.add_css_class("suggested-action")
         self.restore_cpu.connect("clicked", self._submit_cpu, True)
         self.apply_cpu.connect("clicked", self._submit_cpu, False)
-        self.manual.add_row(action_row(self.restore_cpu, self.apply_cpu))
+        actions = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        actions.append(self.restore_cpu)
+        actions.append(self.apply_cpu)
+        manual.append(actions)
         self.connect("map", self._start_monitor)
         self.connect("unmap", self._stop_monitor)
-        self.connect("close-request", lambda *_: self._cpu_busy)
+        self.connect("close-request", lambda *_: self._cpu_busy or self._keyboard_busy)
 
         try:
             self._presets = profiles.load_config()
@@ -335,37 +411,75 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._presets = profiles.DEFAULTS
             self._show_error("Não foi possível ler os perfis salvos", str(exc))
         self._profile_status = None
-        self.automatic = Adw.SwitchRow(title="Perfis automáticos", active=self._presets["enabled"])
-        performance.add(self.automatic)
+        automatic = Adw.PreferencesGroup()
+        self.performance.add_titled(automatic, "automatic", "Perfis automáticos")
+        self.automatic = Adw.SwitchRow(title="Troca automática", active=self._presets["enabled"])
+        automatic.add(self.automatic)
         self.editors = {}
         for source, title in (("battery", "Na bateria"), ("ac", "Na tomada")):
             editor = ProfileEditor(title, self._presets[source], self._preset_changed)
             self.editors[source] = editor
-            performance.add(editor)
+            editor.connect("notify::expanded", self._editor_expanded)
+            automatic.add(editor)
         self.save_profiles = Gtk.Button(label="Salvar perfis", halign=Gtk.Align.END, margin_top=8)
         self.save_profiles.connect("clicked", self._save_profiles)
-        performance.add(self.save_profiles)
+        automatic.add(self.save_profiles)
         self.automatic.connect("notify::active", self._toggle_automatic)
 
-        keyboard = Adw.PreferencesGroup(title="Teclado")
-        page.add(keyboard)
+    def _editor_expanded(self, editor, _pspec):
+        if editor.get_expanded():
+            for other in self.editors.values():
+                if other != editor:
+                    other.set_expanded(False)
+
+    def _build_keyboard(self):
+        page = self._tab("keyboard", "Teclado", "input-keyboard-symbolic")
+        keyboard = Adw.PreferencesGroup(title="Iluminação")
+        page.append(keyboard)
         self.kbd_row = Adw.ComboRow(title="Luz do teclado")
         self.kbd_row.set_model(Gtk.StringList.new(KBD_LEVELS))
         self.kbd_row.connect("notify::selected", self._on_kbd_changed)
         keyboard.add(self.kbd_row)
 
-        firmware = Adw.PreferencesGroup(title="Sistema")
-        page.add(firmware)
+        auto = Adw.PreferencesGroup(title="Iluminação automática")
+        page.append(auto)
+        self.idle = Adw.ComboRow(title="Apagar por inatividade")
+        self.als = Adw.SwitchRow(title="Sensor de luz",
+                                 subtitle="Apaga o teclado em ambientes claros e restaura o brilho no escuro.")
+        auto.add(self.idle)
+        auto.add(self.als)
+        light, self.lux = reading_row("Luz ambiente")
+        auto.add(light)
+        self.apply_keyboard = Gtk.Button(label="Aplicar", halign=Gtk.Align.END, sensitive=False)
+        self.apply_keyboard.add_css_class("suggested-action")
+        self.apply_keyboard.connect("clicked", self._save_keyboard)
+        self.idle.connect("notify::selected", self._keyboard_edited)
+        self.als.connect("notify::active", self._keyboard_edited)
+        page.append(self.apply_keyboard)
+        self._keyboard_busy = False
+        self._keyboard_current = None
+        self._keyboard_retry = False
+        self._light_sensor = next((path for path in glob(f"{SYSFS}/bus/iio/devices/iio:device*")
+                                   if read(f"{path}/name") == "als"), None)
+
+    def _build_system(self):
+        page = self._tab("system", "Sistema", "preferences-system-symbolic")
+        device = Adw.PreferencesGroup(title="Dispositivo")
+        page.append(device)
+        for label, value in (("Modelo", read("class/dmi/id/board_name") or read("class/dmi/id/product_name")),
+                             ("Sistema", GLib.get_os_info("PRETTY_NAME")),
+                             ("Kernel", os.uname().release)):
+            row, text = reading_row(label)
+            text.set_label(value or "Indisponível")
+            device.add(row)
+        firmware = Adw.PreferencesGroup(title="Opções do Galaxy Book")
+        page.append(firmware)
         self.switches = {}
         for name, label in FIRMWARE:
             row = Adw.SwitchRow(title=label)
             row.connect("notify::active", self._on_switch, name)
             firmware.add(row)
             self.switches[name] = row
-
-        self.connect("notify::is-active", self._on_active)
-        self.refresh()
-        self._preset_changed()
 
     def _on_active(self, *_args):
         if self.is_active():
@@ -401,7 +515,9 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _read_battery(self):
         parts = []
         capacity = read_int(f"{BATTERY_DIR}/capacity")
+        self.charge.set_visible(capacity is not None)
         if capacity is not None:
+            self.charge.set_fraction(capacity / 100)
             parts.append(f"{capacity}%")
         status = read(f"{BATTERY_DIR}/status")
         if status:
@@ -442,11 +558,11 @@ class SettingsWindow(Adw.ApplicationWindow):
         except OSError:
             status = "stopped"
         if not self._presets["enabled"]:
-            message = ("Desativados. Os ajustes atuais são mantidos." if self.automatic.get_sensitive()
+            message = ("Desativada. Os ajustes atuais são mantidos." if self.automatic.get_sensitive()
                        else "Salve os perfis antes de ativar.")
         elif status in ("ac", "battery"):
             source = "Na tomada" if status == "ac" else "Na bateria"
-            message = f"{source}. Aplica o perfil salvo ao iniciar a sessão e ao mudar de alimentação."
+            message = f"{source} · Troca ao entrar no GNOME e ao mudar de alimentação."
         else:
             message = {
                 "error": "Falha ao aplicar. Desative e ative para tentar novamente.",
@@ -494,6 +610,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _read_sensors(self):
         self._update_automation()
         self._read_battery()
+        self._read_light()
         rpm = read_fan_rpm()
         temp = read_cpu_temp()
         mhz = read_cpu_mhz()
@@ -579,6 +696,76 @@ class SettingsWindow(Adw.ApplicationWindow):
         if brightness is not None:
             self.kbd_row.set_selected(min(max(brightness, 0), max_brightness))
         self.kbd_row.set_sensitive(brightness is not None)
+        if self._keyboard_busy or self.apply_keyboard.get_sensitive():
+            return
+        try:
+            self._keyboard_current = keyboard_options(keyboard_config())
+        except (OSError, UnicodeError):
+            self._keyboard_current = None
+            self.idle.set_subtitle("Não foi possível ler a configuração.")
+            self.idle.set_sensitive(False)
+            self.als.set_sensitive(False)
+            return
+        seconds, als = self._keyboard_current
+        options = dict(IDLE_TIMES)
+        options.setdefault(seconds, f"{seconds} segundos")
+        self._timeouts = list(options)
+        self.idle.set_model(Gtk.StringList.new(list(options.values())))
+        self.idle.set_selected(self._timeouts.index(seconds))
+        self.idle.set_subtitle("")
+        self.idle.set_sensitive(brightness is not None)
+        self.als.set_active(als)
+        self._read_light()
+
+    def _read_light(self):
+        sensor = self._light_sensor
+        raw = read_int(f"{sensor}/in_illuminance_raw") if sensor else None
+        try:
+            scale = float(read(f"{sensor}/in_illuminance_scale") or 1) if raw is not None else None
+        except ValueError:
+            scale = None
+        value = "Indisponível" if scale is None else f"{raw * scale:.1f} lux".replace(".", ",")
+        self.lux.set_label(value)
+        self.als.set_sensitive(self._keyboard_current is not None and self.kbd_row.get_sensitive()
+                               and not self._keyboard_busy and (scale is not None or self.als.get_active()))
+
+    def _keyboard_target(self):
+        return self._timeouts[self.idle.get_selected()], self.als.get_active()
+
+    def _keyboard_edited(self, *_args):
+        if self._loading or self._keyboard_current is None:
+            return
+        dirty = self._keyboard_target() != self._keyboard_current
+        self.apply_keyboard.set_sensitive(not self._keyboard_busy and (dirty or self._keyboard_retry))
+
+    def _save_keyboard(self, _button):
+        target = self._keyboard_target()
+        changes = {key: new for key, new, old in zip(("idle_timeout_s", "als"), target, self._keyboard_current)
+                   if new != old}
+        try:
+            text = update_keyboard_options(keyboard_config(), changes)
+            KBD_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+            GLib.file_set_contents(str(KBD_CONFIG), text.encode("utf-8"))
+        except (OSError, UnicodeError, GLib.Error) as exc:
+            self._show_error("Não foi possível salvar a iluminação", str(exc))
+            return
+
+        self._keyboard_current = target
+        self._keyboard_busy = True
+        self.idle.set_sensitive(False)
+        self.als.set_sensitive(False)
+        self.apply_keyboard.set_sensitive(False)
+
+        def finished(success):
+            self._keyboard_busy = False
+            self._keyboard_retry = not success
+            self.apply_keyboard.set_label("Aplicar" if success else "Tentar novamente")
+            self.idle.set_sensitive(self.kbd_row.get_sensitive())
+            self._read_light()
+            self._keyboard_edited()
+
+        self._run(("systemctl", "--user", "restart", "samsung-kbd-backlight.service"),
+                  "Iluminação automática atualizada", finished)
 
     def _refresh_firmware(self):
         for name, row in self.switches.items():

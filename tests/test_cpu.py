@@ -61,7 +61,7 @@ class CpuTests(unittest.TestCase):
         bat.mkdir(parents=True)
         self.assertFalse(window.power_row.get_visible())
         self.assertEqual(window.health_row.get_subtitle(), 'Saúde indisponível')
-        window.health_row.set_expanded(True)
+        self.assertFalse(window.charge.get_visible())
         (bat / 'charge_full_design').write_text('4762000')
         (bat / 'charge_full').write_text('4800000')
         (bat / 'cycle_count').write_text('72')
@@ -92,12 +92,12 @@ class CpuTests(unittest.TestCase):
         window.refresh()
         self.assertEqual(window.health_row.get_subtitle(), 'Saúde indisponível')
         self.assertEqual(window.full_row.get_subtitle(), 'Indisponível')
-        window.health_row.set_expanded(False)
         for name, value in {'status': 'Discharging', 'capacity': '43', 'current_now': '862000',
                             'voltage_now': '15352000', 'charge_now': '2064000'}.items():
             (bat / name).write_text(value)
         window._read_sensors()
         self.assertTrue(window.power_row.get_visible())
+        self.assertAlmostEqual(window.charge.get_fraction(), 0.43)
         self.assertEqual(window.power_row.get_title(), 'Consumo na bateria')
         self.assertEqual(window.power_value.get_label(), '13,2 W')
         self.assertEqual(window.power_row.get_subtitle(), 'Autonomia estimada: 2 h 24 min')
@@ -128,6 +128,57 @@ class CpuTests(unittest.TestCase):
         window._read_sensors()
         self.assertFalse(window.power_row.get_visible())
 
+    def check_tabs(self, window, GLib):
+        original_size = window.get_default_size()
+        for tab, mode in (('battery', None), ('keyboard', None), ('system', None),
+                          ('performance', 'manual'), ('performance', 'automatic')):
+            with self.subTest(tab=tab, mode=mode):
+                window.tabs.set_visible_child_name(tab)
+                if mode:
+                    window.performance.set_visible_child_name(mode)
+                if mode == 'automatic':
+                    window.editors['battery'].set_expanded(True)
+                loop = GLib.MainLoop()
+                GLib.timeout_add(350, loop.quit)
+                loop.run()
+                page = window.tabs.get_visible_child()
+                self.assertEqual(window.get_default_size(), original_size)
+                for adjustment in (page.get_vadjustment(), page.get_hadjustment()):
+                    self.assertGreater(adjustment.get_page_size(), 0)
+                    self.assertLessEqual(adjustment.get_upper(), adjustment.get_page_size())
+        window.editors['battery'].set_expanded(False)
+        window.performance.set_visible_child_name('manual')
+        window.tabs.set_visible_child_name('battery')
+
+    def check_keyboard(self, window, config, sensor):
+        window.tabs.set_visible_child_name('keyboard')
+        self.assertEqual(window.lux.get_label(), '4,1 lux')
+        self.assertEqual(window._keyboard_target(), (90, False))
+        self.assertFalse(window.apply_keyboard.get_sensitive())
+        window.idle.set_selected(window._timeouts.index(180))
+        window.als.set_active(True)
+        window.refresh()
+        self.assertEqual(window._keyboard_target(), (180, True))
+        self.assertTrue(window.apply_keyboard.get_sensitive())
+        with patch.object(window, '_run') as restart:
+            window.apply_keyboard.emit('clicked')
+            command, _, finished = restart.call_args.args
+            self.assertEqual(command, ('systemctl', '--user', 'restart', 'samsung-kbd-backlight.service'))
+            self.assertFalse(window.apply_keyboard.get_sensitive())
+            finished(False)
+            self.assertTrue(window.apply_keyboard.get_sensitive())
+            self.assertEqual(window.apply_keyboard.get_label(), 'Tentar novamente')
+            window.apply_keyboard.emit('clicked')
+            restart.call_args.args[2](True)
+            self.assertFalse(window.apply_keyboard.get_sensitive())
+        self.assertEqual(config.read_text(), '# local\nidle_timeout_s = 180\nals_bright_lux = 220\nals = 1\n')
+        (sensor / 'in_illuminance_raw').unlink()
+        window._read_sensors()
+        self.assertEqual(window.lux.get_label(), 'Indisponível')
+        self.assertTrue(window.als.get_sensitive())
+        window.tabs.set_visible_child_name('system')
+        self.assertEqual(len(window.switches), 3)
+
     @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
     def test_window(self):
         gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookTest')
@@ -135,6 +186,16 @@ class CpuTests(unittest.TestCase):
         Adw.init()
         window = gui['SettingsWindow']
         undo = str(self.root / 'cpu.undo')
+        config = self.root / 'keyboard.conf'
+        config.write_text('# local\nidle_timeout_s = 90\nals_bright_lux = 220')
+        keyboard = self.root / gui['KBD']
+        keyboard.mkdir(parents=True)
+        (keyboard / 'brightness').write_text('2')
+        sensor = self.root / 'bus/iio/devices/iio:device3'
+        sensor.mkdir(parents=True)
+        (sensor / 'name').write_text('als')
+        (sensor / 'in_illuminance_raw').write_text('4057')
+        (sensor / 'in_illuminance_scale').write_text('0.001')
         zone = self.root / 'class/thermal/thermal_zone7'
         zone.mkdir(parents=True)
         (zone / 'type').write_text('x86_pkg_temp')
@@ -168,7 +229,7 @@ class CpuTests(unittest.TestCase):
                 GLib.usleep(5000)
             self.assertFalse(w._cpu_busy)
 
-        with patch.dict(window.__init__.__globals__, CPU_UNDO=undo), \
+        with patch.dict(window.__init__.__globals__, CPU_UNDO=undo, KBD_CONFIG=config), \
                 patch.multiple(gui['profiles'], CONFIG=self.root / 'presets.json',
                                STATUS=self.root / 'status'), \
                 patch('subprocess.run', side_effect=fake_pkexec) as calls:
@@ -176,11 +237,16 @@ class CpuTests(unittest.TestCase):
             w.present()
             self.assertIsNotNone(w._monitor_id)
             self.check_battery(w)
+            self.assertEqual(w.tabs.get_visible_child_name(), 'battery')
+            self.assertEqual(w.tabs.get_pages().get_n_items(), 4)
+            self.check_tabs(w, GLib)
+            self.check_keyboard(w, config, sensor)
+            w.tabs.set_visible_child_name('performance')
             self.assertEqual(w.temperature.get_label(), '53 °C')
             self.assertEqual(w.frequency.get_label(), '2.500 MHz')
             self.assertEqual(w.fan.get_label(), '0 RPM')
-            self.assertTrue(w.manual.get_expanded())
-            self.assertIn('Desativados', w.automatic.get_subtitle())
+            self.assertEqual(w.performance.get_visible_child_name(), 'manual')
+            self.assertIn('Desativada', w.automatic.get_subtitle())
             self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Econômico')
             self.assertEqual(w.profile_row.get_subtitle(), 'Ventoinha desligada')
             profile.write_text('balanced')
@@ -188,6 +254,7 @@ class CpuTests(unittest.TestCase):
             self.assertFalse(w.profile_row.get_subtitle())
             self.assertFalse(w.automatic.get_active())
             self.assertFalse(w.save_profiles.get_sensitive())
+            w.performance.set_visible_child_name('automatic')
             battery = w.editors['battery']
             battery.set_expanded(True)
             self.assertEqual(battery.mode.get_subtitle(), 'Ventoinha desligada')
@@ -199,6 +266,8 @@ class CpuTests(unittest.TestCase):
             self.assertFalse(w.automatic.get_sensitive())
             battery.low.set_value(12)
             battery.high.set_value(74)
+            w.editors['ac'].set_expanded(True)
+            self.assertFalse(battery.get_expanded())
             w.editors['ac'].high.set_value(95)
             self.assertTrue(w.save_profiles.get_sensitive())
             w.save_profiles.emit('clicked')
@@ -211,6 +280,7 @@ class CpuTests(unittest.TestCase):
             (self.root / 'status').write_text('battery')
             w._read_sensors()
             self.assertIn('Na bateria', w.automatic.get_subtitle())
+            w.performance.set_visible_child_name('manual')
             self.assertTrue(w.turbo.get_active())
             self.assertFalse(w.restore_cpu.get_sensitive())
             w.turbo.set_active(False)

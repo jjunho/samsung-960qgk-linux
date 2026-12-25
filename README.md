@@ -116,11 +116,11 @@ journalctl -u samsung-thermal-guard -f
 
 ## Settings GUI
 
-The interface is in Brazilian Portuguese. The four sections are:
+The interface is in Brazilian Portuguese. Use the four tabs at the top of the window:
 
 - **Bateria**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
   status, cycle count, charging power or battery draw, and estimated runtime
-  while discharging. Expand **Saúde da bateria** to compare design capacity
+  while discharging. Under **Capacidade**, compare design capacity
   and current full capacity in mAh. Health is the full-to-design ratio capped
   at 100%. Estimated wear is the remainder. Neither depends on the charge
   limit. A reading above design capacity is shown without implying negative wear.
@@ -130,10 +130,13 @@ The interface is in Brazilian Portuguese. The four sections are:
   minimum/maximum CPU performance percentages, then press **Aplicar**.
   **Restaurar anterior** restores the previous CPU settings during the same
   session if the current settings still match the last change.
-- **Teclado**: select off, low, medium or high brightness. Idle and ambient
-  light automation are [configured separately](#keyboard-backlight-automation).
-- **Sistema**: turn on when the lid opens, block microphone recording, or
-  allow USB charging while the laptop is off.
+- **Teclado**: change brightness immediately. Choose an idle timeout and
+  whether to turn off the backlight in bright rooms. **Aplicar** saves these
+  two settings and restarts only the keyboard service. The ambient light
+  reading is in lux. See [keyboard automation](#keyboard-backlight-automation)
+  for custom light thresholds.
+- **Sistema**: check the model, OS and kernel. Choose whether to turn on when
+  the lid opens, block microphone recording or allow USB charging while off.
 
 Live power, CPU and fan readings refresh every two seconds. Missing
 controls are disabled. If a write fails, the dialog shows the full error,
@@ -146,9 +149,9 @@ helper `/usr/local/libexec/samsung-960qgk-set` without a password prompt.
 
 ### Automatic power profiles
 
-Under **Desempenho**, expand **Na bateria** and **Na tomada**, edit the
-energy mode, Turbo Boost and CPU limits, then choose **Salvar perfis**.
-Enable **Perfis automáticos** to use them. Defaults:
+In **Desempenho**, select **Perfis automáticos**. Open **Na bateria** or
+**Na tomada**, edit the energy mode, Turbo Boost and CPU limits, then choose
+**Salvar perfis**. Enable **Troca automática** to use them. Defaults:
 
 | Source | Mode | Turbo Boost | CPU range |
 |---|---|---|---|
