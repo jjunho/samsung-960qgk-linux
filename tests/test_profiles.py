@@ -52,12 +52,41 @@ class ProfileTests(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
         self.monitor = profiles.Monitor()
-        self.settings = dict(profiles.DEFAULTS, enabled=True)
+        self.settings = profiles.default_config()
+        self.settings['enabled'] = True
 
     def activate(self):
         self.config.write_text(json.dumps(self.settings))
         self.monitor.tick()
         self.monitor.tick()
+
+    def test_v1_config_migrates_to_six_presets(self):
+        legacy = {
+            'enabled': True,
+            'battery': {'mode': 'low-power', 'turbo': False, 'min': 8, 'max': 65},
+            'ac': {'mode': 'balanced', 'turbo': True, 'min': 10, 'max': 100},
+        }
+        self.config.write_text(json.dumps(legacy))
+        loaded = profiles.load_config()
+        self.assertEqual(loaded['version'], 2)
+        self.assertTrue(loaded['enabled'])
+        self.assertEqual(loaded['auto'], {'battery': 'balanced', 'ac': 'balanced'})
+        self.assertEqual(loaded['presets']['battery']['balanced'], legacy['battery'])
+        self.assertEqual(loaded['presets']['ac']['balanced'], legacy['ac'])
+        self.assertEqual(loaded['presets']['battery']['economy'],
+                         profiles.DEFAULT_PRESETS['battery']['economy'])
+        self.assertEqual(loaded['presets']['ac']['economy'],
+                         profiles.DEFAULT_PRESETS['ac']['economy'])
+
+    def test_matching_tier_identifies_live_preset(self):
+        cfg = profiles.default_config()
+        self.assertEqual(profiles.matching_tier(cfg, 'battery', 'low-power', (0, 8, 55)), 'economy')
+        self.assertEqual(profiles.matching_tier(cfg, 'battery', 'low-power', (0, 8, 70)), 'balanced')
+        self.assertEqual(profiles.matching_tier(cfg, 'battery', 'balanced', (0, 8, 85)), 'performance')
+        self.assertEqual(profiles.matching_tier(cfg, 'ac', 'quiet', (0, 8, 75)), 'economy')
+        self.assertEqual(profiles.matching_tier(cfg, 'ac', 'balanced', (0, 8, 100)), 'balanced')
+        self.assertEqual(profiles.matching_tier(cfg, 'ac', 'performance', (0, 10, 100)), 'performance')
+        self.assertIsNone(profiles.matching_tier(cfg, 'ac', 'balanced', (1, 8, 99)))
 
     def test_login_unplug_replug_and_manual_override(self):
         self.monitor.tick()
@@ -85,9 +114,12 @@ class ProfileTests(unittest.TestCase):
         self.monitor.tick()
         self.assertEqual(self.maximum.read_text().strip(), '100')
 
-    def test_edit_quiet_disable_and_reenable(self):
+    def test_auto_tier_switch_edit_quiet_disable_and_reenable(self):
+        self.settings['auto']['ac'] = 'economy'
         self.activate()
-        self.settings['ac'] = dict(mode='quiet', turbo=False, min=12, max=63)
+        self.assertEqual(self.mode.read_text().strip(), 'quiet')
+        self.assertEqual(profiles.cpu_state(), ('0', '8', '75'))
+        self.settings['presets']['ac']['economy'] = dict(mode='quiet', turbo=False, min=12, max=63)
         self.activate()
         self.assertEqual(self.mode.read_text().strip(), 'quiet')
         self.assertEqual(profiles.cpu_state(), ('1', '12', '63'))
@@ -97,21 +129,23 @@ class ProfileTests(unittest.TestCase):
         self.activate()
         self.assertFalse(self.calls)
         self.settings['enabled'] = True
-        self.settings['battery'] = dict(mode='performance', turbo=True, min=15, max=88)
+        self.settings['auto']['battery'] = 'performance'
         self.activate()
-        self.assertEqual(self.mode.read_text(), 'performance')
-        self.assertEqual(profiles.cpu_state(), ('0', '15', '88'))
+        self.assertEqual(self.mode.read_text(), 'balanced')
+        self.assertEqual(profiles.cpu_state(), ('0', '8', '85'))
 
     def test_invalid_and_missing_inputs_never_write(self):
-        for text in ('{', 'null', '{"enabled": true}', '[]'):
+        for text in ('{', 'null', '{"enabled": true}', '[]', '{"enabled": true, "presets": {}}'):
             self.config.write_text(text)
             self.monitor.tick()
             self.assertEqual(self.monitor.status, 'invalid')
         for bad in ({'min': 90, 'max': 70}, {'max': 101}, {'turbo': 'off'}, {'mode': 'custom'}):
-            self.settings['ac'] = dict(profiles.DEFAULTS['ac'], **bad)
-            self.activate()
+            cfg = profiles.default_config()
+            cfg['enabled'] = True
+            cfg['presets']['ac']['balanced'] = dict(cfg['presets']['ac']['balanced'], **bad)
+            self.config.write_text(json.dumps(cfg))
+            self.monitor.tick()
             self.assertEqual(self.monitor.status, 'invalid')
-        self.settings['ac'] = profiles.DEFAULTS['ac']
         self.power.unlink()
         self.activate()
         self.assertEqual(self.monitor.status, 'unknown')
@@ -139,7 +173,7 @@ class ProfileTests(unittest.TestCase):
 
         with patch.object(profiles, 'run', side_effect=fail_every_call), patch('sys.stderr'):
             with self.assertRaisesRegex(PermissionError, 'denied: cpu'):
-                profiles.apply_profile(self.settings['ac'])
+                profiles.apply_profile(self.settings['presets']['ac']['balanced'])
 
 
 if __name__ == '__main__':

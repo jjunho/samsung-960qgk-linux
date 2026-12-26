@@ -154,7 +154,10 @@ journalctl -u samsung-thermal-guard -f
 
 ## Settings GUI
 
-The interface is in Brazilian Portuguese. Use the four tabs at the top of the window:
+The interface is in Brazilian Portuguese and adapts cleanly to any window size
+(switching between a header bar `ViewSwitcher` on wide windows and a bottom
+`ViewSwitcherBar` on narrow windows via `Adw.Breakpoint` + `Adw.Clamp`). Use
+the four tabs:
 
 - **Bateria**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
   status, cycle count, charging power or battery draw, and estimated runtime
@@ -162,21 +165,22 @@ The interface is in Brazilian Portuguese. Use the four tabs at the top of the wi
   and current full capacity in mAh. Health is the full-to-design ratio capped
   at 100%. Estimated wear is the remainder. Neither depends on the charge
   limit. A reading above design capacity is shown without implying negative wear.
-- **Desempenho**: read CPU temperature, average frequency and fan RPM. Under
-  **Ajustes manuais**, the energy profile takes effect immediately. Choose
-  Econômico, Silencioso, Equilibrado or Desempenho (the hardware `Fn+F11`
-  hotkey also cycles all four via `samsung-galaxybook` and stays in sync with
-  the window). Set Turbo Boost and
-  minimum/maximum CPU performance percentages, then press **Aplicar**.
-  **Restaurar anterior** restores the previous CPU settings during the same
-  session if the current settings still match the last change.
+- **Desempenho**: live cards for CPU temperature, average frequency, fan RPM
+  and active PL1 limit (4 columns wide, 2×2 narrow). Switch immediately between
+  **Economia**, **Equilibrado** and **Desempenho** for the current power source
+  (battery or AC) in one click; the hardware `Fn+F11` hotkey also stays in sync
+  with the window. Configure automatic AC/battery switching, open
+  **Personalizar os 6 presets** to edit or reset all six presets, or expand
+  **Ajuste manual avançado** for direct EC profile, Turbo Boost and CPU
+  percentage controls with session undo.
 - **Teclado**: change brightness immediately. Choose an idle timeout and
   whether to turn off the backlight in bright rooms. **Aplicar** saves these
   two settings and restarts only the keyboard service. The ambient light
   reading is in lux. See [keyboard automation](#keyboard-backlight-automation)
   for custom light thresholds.
-- **Sistema**: check the model, OS and kernel. Choose whether to turn on when
-  the lid opens, block microphone recording or allow USB charging while off.
+- **Sistema**: check the model, OS, kernel, hardware switches (turn on when the
+  lid opens, block microphone recording, USB charging while off) and live
+  power-tuning status (PL1, NVMe runtime PM, NMI watchdog).
 
 Live power, CPU and fan readings refresh every two seconds. Missing
 controls are disabled. If a write fails, the dialog shows the full error,
@@ -187,20 +191,25 @@ profiles and `pkexec` for quiet mode and device-specific writes. The polkit
 rule authorizes the active local user to run the root-owned, input-validating
 helper `/usr/local/libexec/samsung-960qgk-set` without a password prompt.
 
-### Automatic power profiles
+### Six calibrated power presets (2 × 3: Battery / AC)
 
-In **Desempenho**, select **Perfis automáticos**. Open **Na bateria** or
-**Na tomada**, edit the energy mode, Turbo Boost and CPU limits, then choose
-**Salvar perfis**. Enable **Troca automática** to use them. Defaults:
+Under **Desempenho**, choose **Economia**, **Equilibrado** or **Desempenho**
+to apply the calibrated preset for the current power source, or enable
+**Alternar ao trocar entre tomada e bateria** to switch automatically. Open
+**Personalizar os 6 presets** to customize any preset or restore defaults:
 
-| Source | Mode | Turbo Boost | CPU range |
-|---|---|---|---|
-| Battery | Econômico | On | 8–70% |
-| AC | Equilibrado | On | 8–100% |
+| Source | Preset | Mode (PL1) | Turbo Boost | CPU range |
+|---|---|---|---|---|
+| Battery | Economia | Econômico (15 W, 0 RPM) | On | 8–55% |
+| Battery | Equilibrado *(default)* | Econômico (15 W) | On | 8–70% |
+| Battery | Desempenho | Equilibrado (28 W) | On | 8–85% |
+| AC | Economia | Silencioso (25 W) | On | 8–75% |
+| AC | Equilibrado *(default)* | Equilibrado (28 W) | On | 8–100% |
+| AC | Desempenho | Desempenho (34 W) | On | 10–100% |
 
 Why Turbo stays **On** on battery: on the Core Ultra 7 155H, disabling Turbo
 locks P-cores at 1.4 GHz and E-cores at 0.9 GHz, hurting both responsiveness
-and race-to-idle. Capping `max_perf_pct` at 70% under the 15 W `low-power`
+and race-to-idle. Capping `max_perf_pct` at 55–70% under the 15 W `low-power`
 ceiling stays at the voltage/frequency efficiency knee.
 
 For extra battery life without sacrificing CPU speed: enable **Variable Refresh
@@ -210,12 +219,11 @@ kernel flickers, and keep EasyEffects on `Flat (Bypass)` when using headphones.
 Details: [docs/power-thermal.md](docs/power-thermal.md).
 
 The user service checks the power source every two seconds. It applies the
-matching preset after two consistent readings at login, when enabled, after
-a power source change or when you save a change to the current preset.
-Manual changes persist between those events. Disabling automatic switching
-leaves the current settings in place. The presets live in
-`~/.config/samsung-960qgk/power-profiles.json`. For diagnostics, run
-`journalctl --user -u samsung-power-profiles`.
+configured preset after two consistent readings at login, when enabled, after
+a power source change or when you edit the active preset. Manual changes
+persist between those events. The presets live in
+`~/.config/samsung-960qgk/power-profiles.json` (legacy v1 configs migrate
+automatically). For diagnostics, run `journalctl --user -u samsung-power-profiles`.
 
 ## Keyboard backlight automation
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Small libadwaita settings window for the Samsung Galaxy Book 960QGK.
+"""Adaptive libadwaita settings app for the Samsung Galaxy Book 960QGK.
 
-Reads the sysfs controls directly; writes go through pkexec to the root-owned
-helper /usr/local/libexec/samsung-960qgk-set (installed by install.sh).
-SYSFS_ROOT exists for the test suite.
+Reads sysfs directly; writes go through powerprofilesctl or pkexec to the
+root-owned helper /usr/local/libexec/samsung-960qgk-set (installed by
+install.sh). SYSFS_ROOT exists for the test suite.
 """
 
 from collections import deque
+from copy import deepcopy
 from glob import glob
 import json
 import os
@@ -46,6 +47,9 @@ PROFILES = [
     ("balanced", "Equilibrado", "balanced"),
     ("performance", "Desempenho", "performance"),
 ]
+PROFILE_LABELS = {mode: label for mode, label, _ in PROFILES}
+PROFILE_CEILINGS = {"low-power": 15, "quiet": 25, "balanced": 28, "performance": 34}
+SOURCE_LABELS = {"battery": "Na bateria", "ac": "Na tomada"}
 KBD_LEVELS = ["Desligada", "Baixa", "Média", "Alta"]
 KBD_CONFIG = Path.home() / ".config/samsung-960qgk/kbd-backlight.conf"
 IDLE_TIMES = {0: "Nunca", 30: "30 segundos", 60: "1 minuto", 180: "3 minutos",
@@ -66,6 +70,14 @@ BATTERY_STATUS = {
 def read(rel):
     try:
         with open(os.path.join(SYSFS, rel), encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def read_abs(path):
+    try:
+        with open(path, encoding="ascii") as f:
             return f.read().strip()
     except OSError:
         return None
@@ -173,6 +185,26 @@ def read_cpu_mhz():
     return round(sum(samples) / len(samples) / 1000) if samples else None
 
 
+def read_pl1_watts():
+    values = []
+    for rail in ("intel-rapl:0", "intel-rapl-mmio:0"):
+        uw = read_int(f"class/powercap/{rail}/constraint_0_power_limit_uw")
+        if uw is not None and uw > 0:
+            values.append(uw // 1_000_000)
+    return min(values) if values else None
+
+
+def read_nvme_pm():
+    base = os.path.join(SYSFS, "bus/pci/devices")
+    if not os.path.isdir(base):
+        return None
+    for entry in sorted(os.listdir(base)):
+        rel = f"bus/pci/devices/{entry}"
+        if read(f"{rel}/class") == "0x010802":
+            return read(f"{rel}/power/control")
+    return None
+
+
 def read_cpu_settings():
     turbo, low, high = (
         read_int(f"{CPU}/intel_pstate/{key}")
@@ -194,12 +226,24 @@ def read_cpu_undo():
     return None
 
 
+def describe_preset(preset):
+    mode = PROFILE_LABELS.get(preset["mode"], preset["mode"])
+    ceiling = PROFILE_CEILINGS.get(preset["mode"])
+    mode_part = f"{mode} ({ceiling} W)" if ceiling else mode
+    turbo = "Turbo ligado" if preset["turbo"] else "Turbo desligado"
+    return f"{mode_part} · {turbo} · {preset['min']}–{preset['max']}%"
+
+
 def profile_options():
     return Gtk.StringList.new([label for _, label, _ in PROFILES])
 
 
+def tier_options():
+    return Gtk.StringList.new([profiles.TIER_LABELS[t] for t in profiles.TIERS])
+
+
 def profile_selector():
-    row = Adw.ComboRow(title="Perfil de energia")
+    row = Adw.ComboRow(title="Perfil de energia (EC)")
     row.set_model(profile_options())
 
     def describe_mode(selector, *_args):
@@ -257,79 +301,159 @@ def update_keyboard_options(text, changes):
     return "".join(lines)
 
 
-def sensor_label(box, title):
-    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+def make_sensor_card(title):
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                   margin_top=10, margin_bottom=10, margin_start=10, margin_end=10)
+    card.set_hexpand(True)
     caption = Gtk.Label(label=title)
     caption.add_css_class("dim-label")
-    value = Gtk.Label()
+    caption.add_css_class("caption")
+    value = Gtk.Label(label="—")
     value.add_css_class("title-3")
     value.add_css_class("numeric")
-    column.append(caption)
-    column.append(value)
-    box.append(column)
-    return value
+    card.append(caption)
+    card.append(value)
+    frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    frame.add_css_class("card")
+    frame.set_hexpand(True)
+    frame.append(card)
+    return frame, value
+
+
+def clamped_page():
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                  margin_top=18, margin_bottom=18, margin_start=16, margin_end=16)
+    clamp = Adw.Clamp(maximum_size=620, tightening_threshold=440, child=box)
+    scroll = Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                vexpand=True)
+    return scroll, box
 
 
 class ProfileEditor(Adw.ExpanderRow):
     def __init__(self, title, preset, changed):
         super().__init__(title=title)
+        self._syncing = False
         self.mode = profile_selector()
-        self.mode.set_selected([mode for mode, _, _ in PROFILES].index(preset["mode"]))
-        self.turbo = Adw.SwitchRow(title="Turbo Boost", active=preset["turbo"])
+        self.turbo = Adw.SwitchRow(title="Turbo Boost")
         self.low = Adw.SpinRow.new_with_range(0, 100, 1)
         self.high = Adw.SpinRow.new_with_range(0, 100, 1)
         self.low.set_title("Desempenho mínimo (%)")
         self.high.set_title("Desempenho máximo (%)")
-        self.low.set_value(preset["min"])
-        self.high.set_value(preset["max"])
+        self.load(preset)
         for row, prop in ((self.mode, "selected"), (self.turbo, "active"),
                           (self.low, "value"), (self.high, "value")):
             self.add_row(row)
-            row.connect(f"notify::{prop}", changed)
+            row.connect(f"notify::{prop}", self._changed, changed)
+
+    def _changed(self, _row, _pspec, callback):
+        if not self._syncing:
+            callback()
+
+    def load(self, preset):
+        self._syncing = True
+        try:
+            self.mode.set_selected([mode for mode, _, _ in PROFILES].index(preset["mode"]))
+            self.turbo.set_active(preset["turbo"])
+            self.low.set_value(preset["min"])
+            self.high.set_value(preset["max"])
+        finally:
+            self._syncing = False
+        self.values()
 
     def values(self):
         index = self.mode.get_selected()
-        mode, label, _ = PROFILES[index]
+        mode, _label, _ = PROFILES[index]
         turbo = self.turbo.get_active()
         low, high = int(self.low.get_value()), int(self.high.get_value())
+        data = {"mode": mode, "turbo": turbo, "min": low, "max": high}
         if low > high:
             self.set_subtitle("O mínimo não pode superar o máximo.")
         else:
-            state = "ligado" if turbo else "desligado"
-            self.set_subtitle(f"{label} · Turbo {state} · {low}–{high}%")
-        return {"mode": mode, "turbo": turbo, "min": low, "max": high}
+            self.set_subtitle(describe_preset(data))
+        return data
 
 
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Galaxy Book")
-        self.set_default_size(480, 610)
+        self.set_default_size(620, 640)
+        self.set_size_request(360, 460)
         self._loading = False
+        self._narrow = False
         self._limit_values = []
+        self._preset_busy = False
+        self._cpu_busy = False
+        self._keyboard_busy = False
+        self._profile_status = None
+        self._current_source = None
+
+        try:
+            self._config = profiles.load_config()
+        except (ValueError, OSError) as exc:
+            self._config = profiles.default_config()
+            self._initial_error = ("Não foi possível ler os perfis salvos", str(exc))
+        else:
+            self._initial_error = None
 
         self.toast = Adw.ToastOverlay()
         self.set_content(self.toast)
-        toolbar = Adw.ToolbarView()
-        self.toast.set_child(toolbar)
-        toolbar.add_top_bar(Adw.HeaderBar())
 
+        self.nav = Adw.NavigationView()
+        self.toast.set_child(self.nav)
+
+        # Main tabbed page inside NavigationView
+        toolbar = Adw.ToolbarView()
+        self.header = Adw.HeaderBar()
         self.tabs = Adw.ViewStack()
-        toolbar.add_top_bar(Adw.ViewSwitcher(stack=self.tabs, policy=Adw.ViewSwitcherPolicy.NARROW))
+        self.switcher = Adw.ViewSwitcher(stack=self.tabs, policy=Adw.ViewSwitcherPolicy.WIDE)
+        self.window_title = Adw.WindowTitle(title="Galaxy Book")
+        self.header.set_title_widget(self.switcher)
+        toolbar.add_top_bar(self.header)
         toolbar.set_content(self.tabs)
+        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.tabs, reveal=False)
+        toolbar.add_bottom_bar(self.switcher_bar)
+        self.main_page = Adw.NavigationPage(child=toolbar, title="Galaxy Book", tag="main")
+        self.nav.add(self.main_page)
+
         self._build_battery()
         self._build_performance()
+        self._build_presets_page()
         self._build_keyboard()
         self._build_system()
+        self._setup_breakpoints()
+
         self.connect("notify::is-active", self._on_active)
+        self.connect("map", self._start_monitor)
+        self.connect("unmap", self._stop_monitor)
+        self.connect("close-request", lambda *_: self._cpu_busy or self._keyboard_busy or self._preset_busy)
+
         self.refresh()
-        self._preset_changed()
+        self._presets_edited()
+        if self._initial_error is not None:
+            self._show_error(*self._initial_error)
+
+    def _setup_breakpoints(self):
+        condition = Adw.BreakpointCondition.parse("max-width: 560sp")
+        self._breakpoint = Adw.Breakpoint.new(condition)
+        self._breakpoint.connect("apply", self._on_narrow)
+        self._breakpoint.connect("unapply", self._on_wide)
+        self.add_breakpoint(self._breakpoint)
+
+    def _on_narrow(self, *_args):
+        self._narrow = True
+        self.header.set_title_widget(self.window_title)
+        self.switcher_bar.set_reveal(True)
+        self._layout_sensors(columns=2)
+
+    def _on_wide(self, *_args):
+        self._narrow = False
+        self.header.set_title_widget(self.switcher)
+        self.switcher_bar.set_reveal(False)
+        self._layout_sensors(columns=4)
 
     def _tab(self, name, title, icon):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                      margin_top=16, margin_bottom=16, margin_start=18, margin_end=18)
-        # Keep every control reachable if the desktop uses unusually large text.
-        page = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.tabs.add_titled_with_icon(page, name, title, icon)
+        scroll, box = clamped_page()
+        self.tabs.add_titled_with_icon(scroll, name, title, icon)
         return box
 
     def _build_battery(self):
@@ -337,7 +461,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         battery = Adw.PreferencesGroup(title="Carga")
         page.append(battery)
         self.battery_row = Adw.ActionRow(title="Estado da bateria")
-        self.charge = Gtk.ProgressBar(valign=Gtk.Align.CENTER, width_request=120)
+        self.charge = Gtk.ProgressBar(valign=Gtk.Align.CENTER, width_request=110)
         self.battery_row.add_suffix(self.charge)
         battery.add(self.battery_row)
         self._discharge_samples = deque(maxlen=15)
@@ -358,79 +482,217 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _build_performance(self):
         page = self._tab("performance", "Desempenho", "power-profile-performance-symbolic")
-        self.performance = Gtk.Stack(vhomogeneous=False)
-        page.append(Gtk.StackSwitcher(stack=self.performance, halign=Gtk.Align.CENTER))
-        page.append(self.performance)
 
-        manual = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        self.performance.add_titled(manual, "manual", "Ajustes manuais")
-        sensors = Gtk.Box(homogeneous=True, spacing=4)
-        self.temperature = sensor_label(sensors, "CPU")
-        self.frequency = sensor_label(sensors, "Freq. média")
-        self.fan = sensor_label(sensors, "Ventoinha")
-        manual.append(sensors)
-        mode = Adw.PreferencesGroup()
-        manual.append(mode)
+        # Adaptive telemetry grid: 4 columns wide, 2x2 narrow
+        self.sensor_grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        self._sensor_cards = []
+        for title, attr in (("CPU", "temperature"), ("Freq. média", "frequency"),
+                            ("Ventoinha", "fan"), ("Limite PL1", "pl1_label")):
+            card, value = make_sensor_card(title)
+            setattr(self, attr, value)
+            self._sensor_cards.append(card)
+        self._layout_sensors(columns=4)
+        page.append(self.sensor_grid)
+
+        # Primary intent-first control: 1-click presets for the active power source
+        self.mode_group = Adw.PreferencesGroup(title="Modo de energia")
+        page.append(self.mode_group)
+
+        self.tier_toggle = Adw.ToggleGroup(homogeneous=True)
+        self.tier_toggle.add_css_class("round")
+        for tier in profiles.TIERS:
+            toggle = Adw.Toggle(name=tier, label=profiles.TIER_LABELS[tier])
+            self.tier_toggle.add(toggle)
+        self.tier_toggle.connect("notify::active-name", self._on_tier_selected)
+
+        toggle_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                             margin_top=8, margin_bottom=10, margin_start=12, margin_end=12)
+        toggle_box.append(self.tier_toggle)
+        self.active_summary = Gtk.Label(xalign=0, wrap=True)
+        self.active_summary.add_css_class("dim-label")
+        self.active_summary.add_css_class("caption")
+        toggle_box.append(self.active_summary)
+        mode_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        mode_card.add_css_class("card")
+        mode_card.append(toggle_box)
+        self.mode_group.add(mode_card)
+
+        # Automatic AC / Battery switching
+        auto_group = Adw.PreferencesGroup(title="Troca automática por alimentação")
+        page.append(auto_group)
+        self.automatic = Adw.SwitchRow(title="Alternar ao trocar entre tomada e bateria",
+                                       active=self._config["enabled"])
+        self.automatic.connect("notify::active", self._on_toggle_automatic)
+        auto_group.add(self.automatic)
+
+        self.auto_rows = {}
+        for source in profiles.SOURCES:
+            row = Adw.ComboRow(title=SOURCE_LABELS[source])
+            row.set_model(tier_options())
+            row.set_selected(profiles.TIERS.index(self._config["auto"][source]))
+            row.connect("notify::selected", self._on_auto_tier_changed, source)
+            auto_group.add(row)
+            self.auto_rows[source] = row
+
+        customize_row = Adw.ActionRow(
+            title="Personalizar os 6 presets",
+            subtitle="Editar Economia, Equilibrado e Desempenho para bateria e tomada",
+            activatable=True,
+        )
+        customize_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        customize_row.connect("activated", self._open_presets_page)
+        auto_group.add(customize_row)
+        self.customize_row = customize_row
+
+        # Collapsible fine manual control for power users
+        advanced_group = Adw.PreferencesGroup()
+        page.append(advanced_group)
+        self.manual_expander = Adw.ExpanderRow(
+            title="Ajuste manual avançado",
+            subtitle="Perfil do firmware (EC), Turbo Boost e limites da CPU",
+        )
+        advanced_group.add(self.manual_expander)
+
         self.profile_row = profile_selector()
         self.profile_row.connect("notify::selected", self._on_profile_changed)
-        mode.add(self.profile_row)
-
-        cpu = Adw.PreferencesGroup(title="Processador")
-        manual.append(cpu)
+        self.manual_expander.add_row(self.profile_row)
 
         self._cpu_current = None
         self._cpu_undo = read_cpu_undo()
-        self._cpu_busy = False
         self._monitor_id = None
         self.turbo = Adw.SwitchRow(title="Turbo Boost")
         self.turbo.connect("notify::active", self._cpu_edited)
-        cpu.add(self.turbo)
+        self.manual_expander.add_row(self.turbo)
         self.cpu_min = Adw.SpinRow.new_with_range(0, 100, 1)
         self.cpu_max = Adw.SpinRow.new_with_range(0, 100, 1)
         for row, title in ((self.cpu_min, "Desempenho mínimo (%)"),
                            (self.cpu_max, "Desempenho máximo (%)")):
             row.set_title(title)
             row.connect("notify::value", self._cpu_edited)
-            cpu.add(row)
+            self.manual_expander.add_row(row)
+
+        actions_row = Adw.ActionRow()
+        actions = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
         self.restore_cpu = Gtk.Button(label="Restaurar anterior")
         self.apply_cpu = Gtk.Button(label="Aplicar")
         self.apply_cpu.add_css_class("suggested-action")
         self.restore_cpu.connect("clicked", self._submit_cpu, True)
         self.apply_cpu.connect("clicked", self._submit_cpu, False)
-        actions = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         actions.append(self.restore_cpu)
         actions.append(self.apply_cpu)
-        manual.append(actions)
-        self.connect("map", self._start_monitor)
-        self.connect("unmap", self._stop_monitor)
-        self.connect("close-request", lambda *_: self._cpu_busy or self._keyboard_busy)
+        actions_row.add_suffix(actions)
+        self.manual_expander.add_row(actions_row)
 
-        try:
-            self._presets = profiles.load_config()
-        except (ValueError, OSError) as exc:
-            self._presets = profiles.DEFAULTS
-            self._show_error("Não foi possível ler os perfis salvos", str(exc))
-        self._profile_status = None
-        automatic = Adw.PreferencesGroup()
-        self.performance.add_titled(automatic, "automatic", "Perfis automáticos")
-        self.automatic = Adw.SwitchRow(title="Troca automática", active=self._presets["enabled"])
-        automatic.add(self.automatic)
-        self.editors = {}
-        for source, title in (("battery", "Na bateria"), ("ac", "Na tomada")):
-            editor = ProfileEditor(title, self._presets[source], self._preset_changed)
-            self.editors[source] = editor
+    def _layout_sensors(self, columns):
+        child = self.sensor_grid.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.sensor_grid.remove(child)
+            child = nxt
+        for index, card in enumerate(self._sensor_cards):
+            self.sensor_grid.attach(card, index % columns, index // columns, 1, 1)
+
+    def _build_presets_page(self):
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        scroll, box = clamped_page()
+        toolbar.set_content(scroll)
+
+        self._draft_presets = deepcopy(self._config["presets"])
+        self._editing_source = "battery"
+
+        self.source_toggle = Adw.ToggleGroup(homogeneous=True)
+        self.source_toggle.add_css_class("round")
+        for source in profiles.SOURCES:
+            self.source_toggle.add(Adw.Toggle(name=source, label=SOURCE_LABELS[source]))
+        self.source_toggle.set_active_name(self._editing_source)
+        self.source_toggle.connect("notify::active-name", self._on_editor_source_changed)
+        box.append(self.source_toggle)
+
+        self.presets_group = Adw.PreferencesGroup(title="Presets na bateria")
+        box.append(self.presets_group)
+        self.preset_editors = {}
+        for tier in profiles.TIERS:
+            editor = ProfileEditor(
+                profiles.TIER_LABELS[tier],
+                self._draft_presets[self._editing_source][tier],
+                self._presets_edited,
+            )
             editor.connect("notify::expanded", self._editor_expanded)
-            automatic.add(editor)
-        self.save_profiles = Gtk.Button(label="Salvar perfis", halign=Gtk.Align.END, margin_top=8)
-        self.save_profiles.connect("clicked", self._save_profiles)
-        automatic.add(self.save_profiles)
-        self.automatic.connect("notify::active", self._toggle_automatic)
+            self.preset_editors[tier] = editor
+            self.presets_group.add(editor)
+
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        self.reset_presets = Gtk.Button(label="Restaurar padrões")
+        self.reset_presets.connect("clicked", self._reset_presets)
+        self.save_presets = Gtk.Button(label="Salvar presets")
+        self.save_presets.add_css_class("suggested-action")
+        self.save_presets.connect("clicked", self._save_presets)
+        buttons.append(self.reset_presets)
+        buttons.append(self.save_presets)
+        box.append(buttons)
+
+        self.presets_page = Adw.NavigationPage(
+            child=toolbar, title="Personalizar presets", tag="presets"
+        )
+
+    def _open_presets_page(self, *_args):
+        source = self._current_source or "battery"
+        self._draft_presets = deepcopy(self._config["presets"])
+        self._editing_source = source
+        self.source_toggle.set_active_name(source)
+        self._load_editor_source(source)
+        self._presets_edited()
+        self.nav.push(self.presets_page)
 
     def _editor_expanded(self, editor, _pspec):
         if editor.get_expanded():
-            for other in self.editors.values():
+            for other in self.preset_editors.values():
                 if other != editor:
                     other.set_expanded(False)
+
+    def _load_editor_source(self, source):
+        title = "Presets na bateria" if source == "battery" else "Presets na tomada"
+        self.presets_group.set_title(title)
+        for tier, editor in self.preset_editors.items():
+            editor.load(self._draft_presets[source][tier])
+
+    def _on_editor_source_changed(self, toggle, _pspec):
+        name = toggle.get_active_name()
+        if not name or name == self._editing_source:
+            return
+        self._sync_draft_from_editors()
+        self._editing_source = name
+        self._load_editor_source(name)
+        self._presets_edited()
+
+    def _sync_draft_from_editors(self):
+        for tier, editor in self.preset_editors.items():
+            self._draft_presets[self._editing_source][tier] = editor.values()
+
+    def _presets_edited(self, *_args):
+        self._sync_draft_from_editors()
+        valid = all(
+            p["min"] <= p["max"]
+            for group in self._draft_presets.values()
+            for p in group.values()
+        )
+        dirty = self._draft_presets != self._config["presets"]
+        defaults_differ = self._draft_presets != profiles.DEFAULT_PRESETS
+        self.save_presets.set_sensitive(valid and dirty)
+        self.reset_presets.set_sensitive(defaults_differ)
+
+    def _reset_presets(self, _button):
+        self._draft_presets = deepcopy(profiles.DEFAULT_PRESETS)
+        self._load_editor_source(self._editing_source)
+        self._presets_edited()
+
+    def _save_presets(self, _button):
+        self._sync_draft_from_editors()
+        new_config = {**self._config, "presets": deepcopy(self._draft_presets)}
+        if self._store_config(new_config):
+            self._presets_edited()
+            self.toast.add_toast(Adw.Toast.new("Presets salvos"))
 
     def _build_keyboard(self):
         page = self._tab("keyboard", "Teclado", "input-keyboard-symbolic")
@@ -456,7 +718,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.idle.connect("notify::selected", self._keyboard_edited)
         self.als.connect("notify::active", self._keyboard_edited)
         page.append(self.apply_keyboard)
-        self._keyboard_busy = False
         self._keyboard_current = None
         self._keyboard_retry = False
         self._light_sensor = next((path for path in glob(f"{SYSFS}/bus/iio/devices/iio:device*")
@@ -472,6 +733,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             row, text = reading_row(label)
             text.set_label(value or "Indisponível")
             device.add(row)
+
         firmware = Adw.PreferencesGroup(title="Opções do Galaxy Book")
         page.append(firmware)
         self.switches = {}
@@ -480,6 +742,15 @@ class SettingsWindow(Adw.ApplicationWindow):
             row.connect("notify::active", self._on_switch, name)
             firmware.add(row)
             self.switches[name] = row
+
+        health = Adw.PreferencesGroup(title="Otimizações de energia")
+        page.append(health)
+        row_pl1, self.sys_pl1 = reading_row("Limite térmico PL1")
+        health.add(row_pl1)
+        row_nvme, self.sys_nvme = reading_row("NVMe runtime PM")
+        health.add(row_nvme)
+        row_nmi, self.sys_nmi = reading_row("NMI watchdog")
+        health.add(row_nmi)
 
     def _on_active(self, *_args):
         if self.is_active():
@@ -491,8 +762,10 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._refresh_battery()
             self._refresh_profile()
             self._refresh_cpu()
+            self._refresh_performance_summary()
             self._refresh_keyboard()
             self._refresh_firmware()
+            self._refresh_system_health()
         finally:
             self._loading = False
 
@@ -547,25 +820,90 @@ class SettingsWindow(Adw.ApplicationWindow):
         if self.profile_row.get_selected() != index:
             self.profile_row.set_selected(index)
 
-    def _preset_changed(self, *_args):
-        self._draft = {key: editor.values() for key, editor in self.editors.items()}
-        valid = all(p["min"] <= p["max"] for p in self._draft.values())
-        dirty = any(p != self._presets[key] for key, p in self._draft.items())
-        self.save_profiles.set_sensitive(valid and dirty)
-        self.automatic.set_sensitive(self._presets["enabled"] or not dirty)
-        self._update_automation()
+    def _refresh_performance_summary(self):
+        source = profiles.power_source()
+        self._current_source = source
+        source_label = SOURCE_LABELS.get(source, "Alimentação desconhecida")
+        self.mode_group.set_description(
+            f"{source_label} · aplica o preset configurado para esta alimentação"
+            if source else "Não foi possível identificar a alimentação"
+        )
+        mode = read(PROFILE)
+        cpu = read_cpu_settings()
+        tier = profiles.matching_tier(self._config, source, mode, cpu)
+        self.tier_toggle.set_sensitive(source is not None and not self._preset_busy and not self._cpu_busy)
+        if tier is not None:
+            if self.tier_toggle.get_active_name() != tier:
+                self.tier_toggle.set_active_name(tier)
+            preset = profiles.preset_for(self._config, source, tier)
+            self.active_summary.set_label(
+                f"{source_label} · {profiles.TIER_LABELS[tier]}: {describe_preset(preset)}"
+            )
+        else:
+            if self.tier_toggle.get_active_name() is not None:
+                self.tier_toggle.set_active_name(None)
+            if mode and cpu is not None:
+                live = {"mode": mode, "turbo": cpu[0] == 0, "min": cpu[1], "max": cpu[2]}
+                self.active_summary.set_label(f"{source_label} · Personalizado: {describe_preset(live)}")
+            elif mode:
+                self.active_summary.set_label(
+                    f"{source_label} · {PROFILE_LABELS.get(mode, mode)}"
+                )
+            else:
+                self.active_summary.set_label("Perfil de energia indisponível")
+
+        for src, row in self.auto_rows.items():
+            tier_name = self._config["auto"][src]
+            row.set_subtitle(describe_preset(profiles.preset_for(self._config, src, tier_name)))
+            idx = profiles.TIERS.index(tier_name)
+            if row.get_selected() != idx:
+                row.set_selected(idx)
+            row.set_sensitive(self._config["enabled"])
+
+    def _on_tier_selected(self, toggle, _pspec):
+        if self._loading or self._preset_busy:
+            return
+        tier = toggle.get_active_name()
+        source = self._current_source
+        if not tier or source not in profiles.SOURCES:
+            return
+        preset = profiles.preset_for(self._config, source, tier)
+        self._apply_preset(preset, f"{profiles.TIER_LABELS[tier]} ({SOURCE_LABELS[source].lower()}) aplicado")
+
+    def _apply_preset(self, preset, ok_message):
+        self._preset_busy = True
+        self.tier_toggle.set_sensitive(False)
+
+        def worker():
+            try:
+                profiles.apply_profile(preset)
+                code, error = 0, ""
+            except (OSError, subprocess.SubprocessError) as exc:
+                code, error = 1, str(exc)
+            GLib.idle_add(self._preset_done, code, error, ok_message)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _preset_done(self, code, error, ok_message):
+        self._preset_busy = False
+        if code == 0:
+            self.toast.add_toast(Adw.Toast.new(ok_message))
+        else:
+            self._show_error("Não foi possível aplicar o preset", error or "Falha desconhecida")
+        self.refresh()
+        return False
 
     def _update_automation(self):
         try:
             status = profiles.STATUS.read_text(encoding="ascii").strip()
         except OSError:
             status = "stopped"
-        if not self._presets["enabled"]:
-            message = ("Desativada. Os ajustes atuais são mantidos." if self.automatic.get_sensitive()
-                       else "Salve os perfis antes de ativar.")
+        if not self._config["enabled"]:
+            message = "Desativada. Os ajustes escolhidos manualmente são mantidos."
         elif status in ("ac", "battery"):
-            source = "Na tomada" if status == "ac" else "Na bateria"
-            message = f"{source} · Troca ao entrar no GNOME e ao mudar de alimentação."
+            source = SOURCE_LABELS[status]
+            tier = profiles.TIER_LABELS[self._config["auto"][status]]
+            message = f"{source} ({tier}) · troca ao entrar no GNOME e ao mudar de alimentação."
         else:
             message = {
                 "error": "Falha ao aplicar. Desative e ative para tentar novamente.",
@@ -579,26 +917,40 @@ class SettingsWindow(Adw.ApplicationWindow):
             if status in ("ac", "battery", "error"):
                 self.refresh()
 
-    def _store_profiles(self, config):
+    def _store_config(self, config):
         try:
             profiles.CONFIG.parent.mkdir(parents=True, exist_ok=True)
             GLib.file_set_contents(str(profiles.CONFIG), json.dumps(config).encode("ascii"))
         except (OSError, GLib.Error) as exc:
             self._show_error("Não foi possível salvar os perfis", str(exc))
             return False
-        self._presets = config
-        self._preset_changed()
+        self._config = config
+        self._loading = True
+        try:
+            self._refresh_performance_summary()
+            self._update_automation()
+        finally:
+            self._loading = False
         return True
 
-    def _toggle_automatic(self, row, _pspec):
+    def _on_toggle_automatic(self, row, _pspec):
+        if self._loading:
+            return
         enabled = row.get_active()
-        if enabled != self._presets["enabled"]:
-            if not self._store_profiles({**self._presets, "enabled": enabled}):
+        if enabled != self._config["enabled"]:
+            if not self._store_config({**self._config, "enabled": enabled}):
                 row.set_active(not enabled)
 
-    def _save_profiles(self, _button):
-        if self._store_profiles({**self._presets, **self._draft}):
-            self.toast.add_toast(Adw.Toast.new("Perfis salvos"))
+    def _on_auto_tier_changed(self, row, _pspec, source):
+        if self._loading:
+            return
+        index = row.get_selected()
+        if index == Gtk.INVALID_LIST_POSITION:
+            return
+        tier = profiles.TIERS[index]
+        if tier != self._config["auto"][source]:
+            auto = {**self._config["auto"], source: tier}
+            self._store_config({**self._config, "auto": auto})
 
     def _start_monitor(self, *_args):
         self._read_sensors()
@@ -616,17 +968,34 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._loading = True
             try:
                 self._refresh_profile()
+                self._refresh_performance_summary()
             finally:
                 self._loading = False
         self._read_battery()
         self._read_light()
+        self._refresh_system_health()
         rpm = read_fan_rpm()
         temp = read_cpu_temp()
         mhz = read_cpu_mhz()
+        pl1 = read_pl1_watts()
         self.temperature.set_label(f"{temp} °C" if temp is not None else "Indisponível")
         self.frequency.set_label(f"{mhz:,} MHz".replace(",", ".") if mhz is not None else "Indisponível")
         self.fan.set_label(f"{rpm:,} RPM".replace(",", ".") if rpm is not None else "Indisponível")
+        self.pl1_label.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
         return GLib.SOURCE_CONTINUE
+
+    def _refresh_system_health(self):
+        pl1 = read_pl1_watts()
+        self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
+        nvme = read_nvme_pm()
+        self.sys_nvme.set_label(nvme if nvme is not None else "Indisponível")
+        nmi = read_abs("/proc/sys/kernel/nmi_watchdog") if SYSFS == "/sys" else None
+        if nmi == "0":
+            self.sys_nmi.set_label("Desligado")
+        elif nmi == "1":
+            self.sys_nmi.set_label("Ligado")
+        else:
+            self.sys_nmi.set_label("Indisponível")
 
     def _cpu_target(self):
         return (int(not self.turbo.get_active()),

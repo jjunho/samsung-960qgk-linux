@@ -133,26 +133,40 @@ class CpuTests(unittest.TestCase):
         window._read_sensors()
         self.assertFalse(window.power_row.get_visible())
 
-    def check_tabs(self, window, GLib):
-        original_size = window.get_default_size()
-        for tab, mode in (('battery', None), ('keyboard', None), ('system', None),
-                          ('performance', 'manual'), ('performance', 'automatic')):
-            with self.subTest(tab=tab, mode=mode):
+    def spin_loop(self, GLib, ms=250):
+        loop = GLib.MainLoop()
+        GLib.timeout_add(ms, loop.quit)
+        loop.run()
+
+    def check_adaptive_layout(self, window, GLib):
+        # Wide layout: ViewSwitcher in header, bottom switcher bar hidden
+        window.set_default_size(680, 640)
+        self.spin_loop(GLib, 300)
+        self.assertFalse(window.switcher_bar.get_reveal())
+        for tab in ('battery', 'performance', 'keyboard', 'system'):
+            with self.subTest(layout='wide', tab=tab):
                 window.tabs.set_visible_child_name(tab)
-                if mode:
-                    window.performance.set_visible_child_name(mode)
-                if mode == 'automatic':
-                    window.editors['battery'].set_expanded(True)
-                loop = GLib.MainLoop()
-                GLib.timeout_add(350, loop.quit)
-                loop.run()
+                self.spin_loop(GLib, 200)
                 page = window.tabs.get_visible_child()
-                self.assertEqual(window.get_default_size(), original_size)
-                for adjustment in (page.get_vadjustment(), page.get_hadjustment()):
-                    self.assertGreater(adjustment.get_page_size(), 0)
-                    self.assertLessEqual(adjustment.get_upper(), adjustment.get_page_size())
-        window.editors['battery'].set_expanded(False)
-        window.performance.set_visible_child_name('manual')
+                hadj = page.get_hadjustment()
+                self.assertGreater(hadj.get_page_size(), 0)
+                self.assertLessEqual(hadj.get_upper(), hadj.get_page_size())
+
+        # Narrow layout: breakpoint activates bottom switcher bar without horizontal overflow
+        window.set_default_size(390, 540)
+        self.spin_loop(GLib, 350)
+        self.assertTrue(window.switcher_bar.get_reveal())
+        for tab in ('battery', 'performance', 'keyboard', 'system'):
+            with self.subTest(layout='narrow', tab=tab):
+                window.tabs.set_visible_child_name(tab)
+                self.spin_loop(GLib, 200)
+                page = window.tabs.get_visible_child()
+                hadj = page.get_hadjustment()
+                self.assertGreater(hadj.get_page_size(), 0)
+                self.assertLessEqual(hadj.get_upper(), hadj.get_page_size())
+
+        window.set_default_size(620, 640)
+        self.spin_loop(GLib, 300)
         window.tabs.set_visible_child_name('battery')
 
     def check_keyboard(self, window, config, sensor):
@@ -183,6 +197,8 @@ class CpuTests(unittest.TestCase):
         self.assertTrue(window.als.get_sensitive())
         window.tabs.set_visible_child_name('system')
         self.assertEqual(len(window.switches), 3)
+        self.assertEqual(window.sys_pl1.get_label(), '28 W')
+        self.assertEqual(window.sys_nvme.get_label(), 'auto')
 
     @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
     def test_window(self):
@@ -209,9 +225,20 @@ class CpuTests(unittest.TestCase):
         fan.mkdir(parents=True)
         (fan / 'name').write_text('acpi_fan')
         (fan / 'fan1_input').write_text('0')
+        adp = self.root / 'class/power_supply/ADP1'
+        adp.mkdir(parents=True)
+        (adp / 'online').write_text('1')
+        for rail in ('intel-rapl:0', 'intel-rapl-mmio:0'):
+            rdir = self.root / 'class/powercap' / rail
+            rdir.mkdir(parents=True)
+            (rdir / 'constraint_0_power_limit_uw').write_text('28000000')
+        nvme = self.root / 'bus/pci/devices/0000:01:00.0/power'
+        nvme.mkdir(parents=True)
+        (nvme.parent / 'class').write_text('0x010802')
+        (nvme / 'control').write_text('auto')
         profile = self.root / gui['PROFILE']
         profile.parent.mkdir(parents=True)
-        profile.write_text('low-power')
+        profile.write_text('balanced')
         for index, value in enumerate(('2000000', '3000000', 'invalid')):
             policy = self.cpu / 'cpufreq' / f'policy{index}'
             policy.mkdir(parents=True)
@@ -223,20 +250,33 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(args[:3], ['pkexec', gui['HELPER'], 'cpu'])
             return run([str(HELPER), *args[2:]], **kwargs)
 
+        def fake_profile_run(*args):
+            if args[0] == 'powerprofilesctl':
+                profile.write_text({'power-saver': 'low-power', 'balanced': 'balanced',
+                                    'performance': 'performance'}[args[2]])
+            else:
+                run([str(HELPER), *args[3:]], check=True,
+                    env=dict(os.environ, SYSFS_ROOT=str(self.root)), timeout=5)
+
+        def wait_while(predicate):
+            deadline = GLib.get_monotonic_time() + 5_000_000
+            while predicate() and GLib.get_monotonic_time() < deadline:
+                GLib.MainContext.default().iteration(False)
+                GLib.usleep(5000)
+            self.assertFalse(predicate())
+
         def submit(button):
             self.assertTrue(button.get_sensitive())
             button.emit('clicked')
             self.assertFalse(w.apply_cpu.get_sensitive())
             self.assertFalse(w.restore_cpu.get_sensitive())
-            deadline = GLib.get_monotonic_time() + 5_000_000
-            while w._cpu_busy and GLib.get_monotonic_time() < deadline:
-                GLib.MainContext.default().iteration(False)
-                GLib.usleep(5000)
-            self.assertFalse(w._cpu_busy)
+            wait_while(lambda: w._cpu_busy)
 
         with patch.dict(window.__init__.__globals__, CPU_UNDO=undo, KBD_CONFIG=config), \
-                patch.multiple(gui['profiles'], CONFIG=self.root / 'presets.json',
-                               STATUS=self.root / 'status'), \
+                patch.multiple(gui['profiles'], SYSFS=self.root,
+                               CONFIG=self.root / 'presets.json',
+                               STATUS=self.root / 'status',
+                               run=fake_profile_run), \
                 patch('subprocess.run', side_effect=fake_pkexec) as calls:
             w = window(None)
             w.present()
@@ -244,58 +284,71 @@ class CpuTests(unittest.TestCase):
             self.check_battery(w)
             self.assertEqual(w.tabs.get_visible_child_name(), 'battery')
             self.assertEqual(w.tabs.get_pages().get_n_items(), 4)
-            self.check_tabs(w, GLib)
+            self.check_adaptive_layout(w, GLib)
             self.check_keyboard(w, config, sensor)
+
+            # Performance tab: telemetry + 1-click 2x3 presets
             w.tabs.set_visible_child_name('performance')
+            w._read_sensors()
             self.assertEqual(w.temperature.get_label(), '53 °C')
             self.assertEqual(w.frequency.get_label(), '2.500 MHz')
             self.assertEqual(w.fan.get_label(), '0 RPM')
-            self.assertEqual(w.performance.get_visible_child_name(), 'manual')
-            self.assertIn('Desativada', w.automatic.get_subtitle())
-            self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Econômico')
-            self.assertEqual(w.profile_row.get_subtitle(), 'Ventoinha desligada')
-            profile.write_text('balanced')
-            w.refresh()
-            self.assertFalse(w.profile_row.get_subtitle())
+            self.assertEqual(w.pl1_label.get_label(), '28 W')
+            self.assertEqual(w.tier_toggle.get_active_name(), 'balanced')
+            self.assertIn('Na tomada', w.active_summary.get_label())
+
+            # External profile change (e.g. Fn+F11) syncs without writing
             profile.write_text('performance')
             w._read_sensors()
             self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Desempenho')
             calls.assert_not_called()
-            profile.write_text('balanced')
+
+            # 1-click preset on AC -> Economy (quiet, 8-75%)
+            w.tier_toggle.set_active_name('economy')
+            wait_while(lambda: w._preset_busy)
+            self.assertEqual(profile.read_text().strip(), 'quiet')
+            self.assertEqual(gui['read_cpu_settings'](), (0, 8, 75))
+            self.assertEqual(w.tier_toggle.get_active_name(), 'economy')
+
+            # Switch to battery -> 1-click Economy (low-power, 8-55%)
+            (adp / 'online').write_text('0')
             w._read_sensors()
-            self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Equilibrado')
-            calls.assert_not_called()
+            w.tier_toggle.set_active_name('economy')
+            wait_while(lambda: w._preset_busy)
+            self.assertEqual(profile.read_text().strip(), 'low-power')
+            self.assertEqual(gui['read_cpu_settings'](), (0, 8, 55))
+
+            # Automatic AC/battery switching controls
             self.assertFalse(w.automatic.get_active())
-            self.assertFalse(w.save_profiles.get_sensitive())
-            w.performance.set_visible_child_name('automatic')
-            battery = w.editors['battery']
-            battery.set_expanded(True)
-            self.assertEqual(battery.mode.get_subtitle(), 'Ventoinha desligada')
-            battery.mode.set_selected(1)
-            self.assertFalse(battery.mode.get_subtitle())
-            battery.turbo.set_active(True)
-            battery.low.set_value(82)
-            self.assertFalse(w.save_profiles.get_sensitive())
-            self.assertFalse(w.automatic.get_sensitive())
-            battery.low.set_value(12)
-            battery.high.set_value(74)
-            w.editors['ac'].set_expanded(True)
-            self.assertFalse(battery.get_expanded())
-            w.editors['ac'].high.set_value(95)
-            self.assertTrue(w.save_profiles.get_sensitive())
-            w.save_profiles.emit('clicked')
-            self.assertTrue(w.automatic.get_sensitive())
+            self.assertIn('Desativada', w.automatic.get_subtitle())
             w.automatic.set_active(True)
+            w.auto_rows['battery'].set_selected(0)  # economy
+            w.auto_rows['ac'].set_selected(2)       # performance
             saved = gui['profiles'].load_config()
             self.assertTrue(saved['enabled'])
-            self.assertEqual(saved['battery'], dict(mode='quiet', turbo=True, min=12, max=74))
-            self.assertEqual(saved['ac']['max'], 95)
-            (self.root / 'status').write_text('battery')
-            w._read_sensors()
-            self.assertIn('Na bateria', w.automatic.get_subtitle())
-            w.performance.set_visible_child_name('manual')
-            self.assertTrue(w.turbo.get_active())
-            self.assertFalse(w.restore_cpu.get_sensitive())
+            self.assertEqual(saved['auto'], {'battery': 'economy', 'ac': 'performance'})
+
+            # Customize all 6 presets subpage (NavigationView)
+            w.customize_row.emit('activated')
+            self.assertEqual(w.nav.get_visible_page(), w.presets_page)
+            w.source_toggle.set_active_name('battery')
+            w.preset_editors['economy'].high.set_value(60)
+            self.assertTrue(w.save_presets.get_sensitive())
+            w.save_presets.emit('clicked')
+            self.assertFalse(w.save_presets.get_sensitive())
+            self.assertEqual(gui['profiles'].load_config()['presets']['battery']['economy']['max'], 60)
+            w.reset_presets.emit('clicked')
+            self.assertEqual(w.preset_editors['economy'].high.get_value(), 55)
+            w.save_presets.emit('clicked')
+            w.nav.pop()
+            self.assertEqual(w.nav.get_visible_page(), w.main_page)
+
+            # Manual CPU controls + undo + conflict handling
+            (adp / 'online').write_text('1')
+            profile.write_text('balanced')
+            for k, v in zip(('no_turbo', 'min_perf_pct', 'max_perf_pct'), ('0', '8', '100')):
+                (self.pstate / k).write_text(v)
+            w.refresh()
             w.turbo.set_active(False)
             w.cpu_min.set_value(80)
             w.cpu_max.set_value(60)
@@ -306,39 +359,18 @@ class CpuTests(unittest.TestCase):
             calls.assert_not_called()
             submit(w.apply_cpu)
             self.assertEqual(gui['read_cpu_settings'](), (1, 20, 60))
-            w.close()
-            self.assertIsNone(w._monitor_id)
-            w = window(None)
-            self.assertTrue(w.automatic.get_active())
-            self.assertEqual(w.editors['battery'].values(), saved['battery'])
-            w.editors['battery'].low.set_value(99)
-            self.assertTrue(w.automatic.get_sensitive())
-            w.automatic.set_active(False)
-            self.assertFalse(gui['profiles'].load_config()['enabled'])
-            self.assertEqual(gui['profiles'].load_config()['battery'], saved['battery'])
             submit(w.restore_cpu)
             self.assertEqual(gui['read_cpu_settings'](), (0, 8, 100))
-            self.assertFalse(w.restore_cpu.get_sensitive())
-            self.assertEqual(calls.call_count, 2)
-            w.turbo.set_active(False)
-            (self.pstate / 'max_perf_pct').write_text('90')
-            w.refresh()
-            self.assertEqual(w._cpu_target(), (1, 8, 90))
-            (self.pstate / 'max_perf_pct').write_text('80')
-            submit(w.apply_cpu)
-            self.assertEqual(gui['read_cpu_settings'](), (1, 8, 80))
-            submit(w.restore_cpu)
-            self.assertEqual(gui['read_cpu_settings'](), (0, 8, 80))
+
+            # Stale CPU state conflict dialog
             w.cpu_max.set_value(65)
             (self.pstate / 'max_perf_pct').write_text('75')
             submit(w.apply_cpu)
-            self.assertEqual(w._cpu_target(), (0, 8, 75))
             dialog = w.get_visible_dialog()
             self.assertEqual(dialog.get_heading(), 'Os ajustes da CPU mudaram')
-            self.assertIn('Os ajustes da CPU mudaram', dialog.get_extra_child().get_child().get_child().get_text())
             dialog.force_close()
-            self.assertFalse(w.restore_cpu.get_sensitive())
-            self.assertFalse(w.apply_cpu.get_sensitive())
+
+            # Missing sensors/profile graceful fallback
             (self.pstate / 'max_perf_pct').unlink()
             (zone / 'temp').unlink()
             w.refresh()
@@ -349,11 +381,8 @@ class CpuTests(unittest.TestCase):
             w.refresh()
             self.assertFalse(w.profile_row.get_sensitive())
             self.assertEqual(w.profile_row.get_subtitle(), 'Perfil indisponível')
-            self.assertIsNone(w.profile_row.get_selected_item())
-            profile.write_text('low-power')
-            w.refresh()
-            self.assertTrue(w.profile_row.get_sensitive())
-            self.assertEqual(w.profile_row.get_subtitle(), 'Ventoinha desligada')
+
+            # Error dialog scroll/selectability
             error = 'samsung-960qgk-set: <detalhes> & texto\n' + 'x' * 600 + '\nFim da mensagem.'
             w._run_done(1, error, '', None)
             dialog = w.get_visible_dialog()

@@ -1,5 +1,11 @@
-"""Power-source presets for the Galaxy Book settings window and user service."""
+"""Power-source presets (2x3: battery/AC x economy/balanced/performance).
 
+Used by both the Galaxy Book settings window and the user service
+samsung-power-profiles.service. Automatically migrates legacy v1 configs
+(single battery/ac dicts) into the v2 six-preset schema in memory.
+"""
+
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -12,31 +18,128 @@ CONFIG = Path.home() / ".config/samsung-960qgk/power-profiles.json"
 STATUS = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/" + str(os.getuid()))) / "samsung-power-profiles/status"
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
 PPD = {"low-power": "power-saver", "quiet": None, "balanced": "balanced", "performance": "performance"}
-# On the Core Ultra 7 155H, disabling Turbo caps P-cores at 1.4 GHz and E-cores
-# at 0.9 GHz, hurting responsiveness and race-to-idle. Keeping Turbo on with a
-# 70% cap under the 15 W low-power ceiling sits at the V/f efficiency knee.
-DEFAULTS = {
-    "enabled": False,
-    "battery": {"mode": "low-power", "turbo": True, "min": 8, "max": 70},
-    "ac": {"mode": "balanced", "turbo": True, "min": 8, "max": 100},
+
+SOURCES = ("battery", "ac")
+TIERS = ("economy", "balanced", "performance")
+TIER_LABELS = {
+    "economy": "Economia",
+    "balanced": "Equilibrado",
+    "performance": "Desempenho",
 }
+
+# Calibrated for the Core Ultra 7 155H (base 1.4/0.9/0.7 GHz, max 4.5/3.8/2.5 GHz)
+# and the NT960QGK DTT ceilings (low-power 15 W, quiet 25 W, balanced 28 W,
+# performance 34 W). Keeping Turbo on with a percentage cap preserves race-to-idle
+# while staying on the efficient part of the V/f curve.
+DEFAULT_PRESETS = {
+    "battery": {
+        "economy": {"mode": "low-power", "turbo": True, "min": 8, "max": 55},
+        "balanced": {"mode": "low-power", "turbo": True, "min": 8, "max": 70},
+        "performance": {"mode": "balanced", "turbo": True, "min": 8, "max": 85},
+    },
+    "ac": {
+        "economy": {"mode": "quiet", "turbo": True, "min": 8, "max": 75},
+        "balanced": {"mode": "balanced", "turbo": True, "min": 8, "max": 100},
+        "performance": {"mode": "performance", "turbo": True, "min": 10, "max": 100},
+    },
+}
+
+DEFAULTS = {
+    "version": 2,
+    "enabled": False,
+    "auto": {"battery": "balanced", "ac": "balanced"},
+    "presets": DEFAULT_PRESETS,
+}
+
+
+def default_config():
+    return deepcopy(DEFAULTS)
+
+
+def _validate_preset(preset, label):
+    if (
+        not isinstance(preset, dict)
+        or not isinstance(preset.get("mode"), str)
+        or preset["mode"] not in PPD
+        or type(preset.get("turbo")) is not bool
+        or type(preset.get("min")) is not int
+        or type(preset.get("max")) is not int
+        or not 0 <= preset["min"] <= preset["max"] <= 100
+    ):
+        raise ValueError(f"Invalid {label} profile")
+    return {
+        "mode": preset["mode"],
+        "turbo": preset["turbo"],
+        "min": preset["min"],
+        "max": preset["max"],
+    }
 
 
 def load_config():
     try:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        raw = json.loads(CONFIG.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return DEFAULTS
-    if not isinstance(config, dict) or type(config.get("enabled")) is not bool:
+        return default_config()
+    if not isinstance(raw, dict) or type(raw.get("enabled")) is not bool:
         raise ValueError("Invalid automation setting")
-    for source in ("battery", "ac"):
-        p = config.get(source)
-        if (not isinstance(p, dict) or not isinstance(p.get("mode"), str)
-                or p["mode"] not in PPD or type(p.get("turbo")) is not bool
-                or type(p.get("min")) is not int or type(p.get("max")) is not int
-                or not 0 <= p["min"] <= p["max"] <= 100):
-            raise ValueError(f"Invalid {source} profile")
-    return config
+
+    # Migrate legacy v1 config: {"enabled": bool, "battery": {...}, "ac": {...}}
+    if "presets" not in raw:
+        presets = deepcopy(DEFAULT_PRESETS)
+        for source in SOURCES:
+            presets[source]["balanced"] = _validate_preset(raw.get(source), source)
+        return {
+            "version": 2,
+            "enabled": raw["enabled"],
+            "auto": {"battery": "balanced", "ac": "balanced"},
+            "presets": presets,
+        }
+
+    raw_auto = raw.get("auto")
+    raw_presets = raw.get("presets")
+    if not isinstance(raw_auto, dict) or not isinstance(raw_presets, dict):
+        raise ValueError("Invalid v2 profile configuration")
+
+    auto = {}
+    presets = {}
+    for source in SOURCES:
+        tier = raw_auto.get(source)
+        if tier not in TIERS:
+            raise ValueError(f"Invalid auto tier for {source}")
+        auto[source] = tier
+        group = raw_presets.get(source)
+        if not isinstance(group, dict):
+            raise ValueError(f"Invalid {source} presets")
+        presets[source] = {
+            name: _validate_preset(group.get(name), f"{source}.{name}")
+            for name in TIERS
+        }
+    return {
+        "version": 2,
+        "enabled": raw["enabled"],
+        "auto": auto,
+        "presets": presets,
+    }
+
+
+def preset_for(config, source, tier):
+    return config["presets"][source][tier]
+
+
+def active_preset(config, source):
+    return config["presets"][source][config["auto"][source]]
+
+
+def matching_tier(config, source, mode, cpu):
+    if source not in SOURCES or mode is None or cpu is None:
+        return None
+    target_cpu = tuple(str(v) for v in cpu)
+    for tier in TIERS:
+        p = config["presets"][source][tier]
+        preset_cpu = (str(int(not p["turbo"])), str(p["min"]), str(p["max"]))
+        if p["mode"] == mode and preset_cpu == target_cpu:
+            return tier
+    return None
 
 
 def power_source():
@@ -119,7 +222,8 @@ class Monitor:
             self.pending = self.applied = None
             self.report("unknown" if config["enabled"] else "off")
             return
-        event = (source, config[source])
+        preset = active_preset(config, source)
+        event = (source, preset)
         # Wait for two matching samples; don't override later manual edits.
         if event != self.pending:
             self.pending = event
@@ -132,7 +236,7 @@ class Monitor:
         if self.failures >= 3:
             return
         try:
-            apply_profile(config[source])
+            apply_profile(preset)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"{source}: {exc}", file=sys.stderr, flush=True)
             self.failures += 1
