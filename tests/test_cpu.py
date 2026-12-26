@@ -112,9 +112,13 @@ class CpuTests(unittest.TestCase):
         window._read_sensors()
         self.assertEqual(window.power_row.get_subtitle(), 'Autonomia estimada: 2 h 00 min')
         (bat / 'status').write_text('Charging')
+        (bat / 'current_now').write_text('0')
+        window._read_sensors()
+        self.assertFalse(window.power_row.get_visible())
         (bat / 'current_now').write_text('2042000')
         (bat / 'voltage_now').write_text('15717000')
         window._read_sensors()
+        self.assertTrue(window.power_row.get_visible())
         self.assertEqual(window.power_row.get_title(), 'Potência de carga')
         self.assertEqual(window.power_value.get_label(), '32,1 W')
         self.assertFalse(window.power_row.get_subtitle())
@@ -140,11 +144,16 @@ class CpuTests(unittest.TestCase):
         GLib.timeout_add(ms, loop.quit)
         loop.run()
 
-    def check_adaptive_layout(self, window, GLib):
-        # Wide layout: ViewSwitcher in header, bottom switcher bar hidden
-        window.set_default_size(680, 640)
-        self.spin_loop(GLib, 300)
+    def check_adaptive_layout(self, window, GLib, Gtk):
+        # Wide layout (>= 900sp): 2-column desktop layout, both preset groups visible
+        window.set_default_size(1100, 720)
+        self.spin_loop(GLib, 350)
+        self.assertEqual(window._layout_mode, 'wide')
         self.assertFalse(window.switcher_bar.get_reveal())
+        self.assertEqual(window._column_boxes[0].get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.assertFalse(window.source_toggle.get_visible())
+        self.assertTrue(window.preset_groups['battery'].get_visible())
+        self.assertTrue(window.preset_groups['ac'].get_visible())
         for tab in ('battery', 'performance', 'keyboard', 'system'):
             with self.subTest(layout='wide', tab=tab):
                 window.tabs.set_visible_child_name(tab)
@@ -154,10 +163,28 @@ class CpuTests(unittest.TestCase):
                 self.assertGreater(hadj.get_page_size(), 0)
                 self.assertLessEqual(hadj.get_upper(), hadj.get_page_size())
 
-        # Narrow layout: breakpoint activates bottom switcher bar without horizontal overflow
+        # Medium layout (561-899sp): 1-column layout, header switcher, single preset group
+        window.set_default_size(680, 640)
+        self.spin_loop(GLib, 350)
+        self.assertEqual(window._layout_mode, 'medium')
+        self.assertFalse(window.switcher_bar.get_reveal())
+        self.assertEqual(window._column_boxes[0].get_orientation(), Gtk.Orientation.VERTICAL)
+        self.assertTrue(window.source_toggle.get_visible())
+        for tab in ('battery', 'performance', 'keyboard', 'system'):
+            with self.subTest(layout='medium', tab=tab):
+                window.tabs.set_visible_child_name(tab)
+                self.spin_loop(GLib, 200)
+                page = window.tabs.get_visible_child()
+                hadj = page.get_hadjustment()
+                self.assertGreater(hadj.get_page_size(), 0)
+                self.assertLessEqual(hadj.get_upper(), hadj.get_page_size())
+
+        # Narrow layout (<= 560sp): bottom switcher bar, 2x2 sensors, zero overflow
         window.set_default_size(390, 540)
         self.spin_loop(GLib, 350)
+        self.assertEqual(window._layout_mode, 'narrow')
         self.assertTrue(window.switcher_bar.get_reveal())
+        self.assertEqual(window._column_boxes[0].get_orientation(), Gtk.Orientation.VERTICAL)
         for tab in ('battery', 'performance', 'keyboard', 'system'):
             with self.subTest(layout='narrow', tab=tab):
                 window.tabs.set_visible_child_name(tab)
@@ -167,7 +194,7 @@ class CpuTests(unittest.TestCase):
                 self.assertGreater(hadj.get_page_size(), 0)
                 self.assertLessEqual(hadj.get_upper(), hadj.get_page_size())
 
-        window.set_default_size(620, 640)
+        window.set_default_size(940, 640)
         self.spin_loop(GLib, 300)
         window.tabs.set_visible_child_name('battery')
 
@@ -207,7 +234,7 @@ class CpuTests(unittest.TestCase):
     def test_window(self):
         with patch.dict(os.environ, {'LC_ALL': 'pt_BR.UTF-8'}, clear=False):
             gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookTest')
-        Adw, GLib = gui['Adw'], gui['GLib']
+        Adw, GLib, Gtk = gui['Adw'], gui['GLib'], gui['Gtk']
         Adw.init()
         window = gui['SettingsWindow']
         undo = str(self.root / 'cpu.undo')
@@ -288,7 +315,7 @@ class CpuTests(unittest.TestCase):
             self.check_battery(w)
             self.assertEqual(w.tabs.get_visible_child_name(), 'battery')
             self.assertEqual(w.tabs.get_pages().get_n_items(), 4)
-            self.check_adaptive_layout(w, GLib)
+            self.check_adaptive_layout(w, GLib, Gtk)
             self.check_keyboard(w, config, sensor)
 
             # Performance tab: telemetry + 1-click 2x3 presets
@@ -299,11 +326,24 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(w.fan.get_label(), '0 RPM')
             self.assertTrue(w.fan.has_css_class('success'))
             self.assertEqual(w.pl1_label.get_label(), '28 W')
-            self.assertTrue(w.pl1_label.has_css_class('accent'))
+            self.assertTrue(w.pl1_label.has_css_class('tone-info'))
+            self.assertTrue(w.sys_pl1.has_css_class('tone-info'))
             self.assertEqual(w.tier_toggle.get_active_name(), 'balanced')
             self.assertTrue(w.tier_toggle.has_css_class('tier-balanced'))
             self.assertTrue(w.source_pill.has_css_class('source-ac'))
             self.assertIn('Na tomada', w.active_summary.get_label())
+
+            # Thermal PL1 throttling shows warning identically on Performance and System tabs
+            for rail in ('intel-rapl:0', 'intel-rapl-mmio:0'):
+                (self.root / 'class/powercap' / rail / 'constraint_0_power_limit_uw').write_text('10000000')
+            w._read_sensors()
+            self.assertTrue(w.pl1_label.has_css_class('warning'))
+            self.assertTrue(w.sys_pl1.has_css_class('warning'))
+            for rail in ('intel-rapl:0', 'intel-rapl-mmio:0'):
+                (self.root / 'class/powercap' / rail / 'constraint_0_power_limit_uw').write_text('28000000')
+            w._read_sensors()
+            self.assertTrue(w.pl1_label.has_css_class('tone-info'))
+            self.assertTrue(w.sys_pl1.has_css_class('tone-info'))
 
             # Hot CPU switches temperature color to error
             (zone / 'temp').write_text('92000')

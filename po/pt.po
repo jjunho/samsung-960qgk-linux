@@ -338,9 +338,6 @@ msgstr "{n} segundos"
 msgid "Could not read configuration."
 msgstr "Não foi possível ler a configuração."
 
-msgid "Device"
-msgstr "Dispositivo"
-
 msgid "Model"
 msgstr "Modelo"
 

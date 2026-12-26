@@ -30,7 +30,7 @@ HELPER = "/usr/local/libexec/samsung-960qgk-set"
 TR = i18n.Translator()
 _ = TR
 
-SEMANTIC_CLASSES = ("success", "accent", "warning", "error")
+SEMANTIC_CLASSES = ("success", "tone-info", "warning", "error")
 TIER_CLASSES = ("tier-economy", "tier-balanced", "tier-performance")
 CHARGE_CLASSES = ("charge-good", "charge-mid", "charge-low")
 SOURCE_CLASSES = ("source-ac", "source-battery")
@@ -41,12 +41,15 @@ APP_CSS = """
     color: var(--success-fg-color);
 }
 .tier-balanced toggle:checked {
-    background-color: var(--accent-bg-color);
-    color: var(--accent-fg-color);
+    background-color: var(--blue-3);
+    color: #ffffff;
 }
 .tier-performance toggle:checked {
     background-color: var(--warning-bg-color);
     color: var(--warning-fg-color);
+}
+.tone-info {
+    color: color-mix(in srgb, var(--blue-3) 80%, var(--window-fg-color));
 }
 progressbar.charge-good trough > progress {
     background-color: var(--success-bg-color);
@@ -63,8 +66,8 @@ progressbar.charge-low trough > progress {
     font-weight: 600;
 }
 .source-ac {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
-    color: var(--accent-color);
+    background-color: color-mix(in srgb, var(--blue-3) 18%, transparent);
+    color: color-mix(in srgb, var(--blue-3) 80%, var(--window-fg-color));
 }
 .source-battery {
     background-color: color-mix(in srgb, var(--success-bg-color) 18%, transparent);
@@ -177,6 +180,8 @@ def battery_reading(status, samples):
     if not discharging or not current:
         samples.clear()
     if status not in ("Charging", "Discharging"):
+        return "", "", ""
+    if not discharging and current == 0:
         return "", "", ""
 
     voltage = read_int(f"{BATTERY_DIR}/voltage_now")
@@ -342,8 +347,22 @@ def profile_selector():
     return row
 
 
+def pl1_style_class(pl1, mode):
+    if pl1 is None:
+        return None
+    ceiling = PROFILE_CEILINGS.get(mode)
+    if ceiling is not None and pl1 < ceiling:
+        return "warning"
+    if mode == "low-power":
+        return "success"
+    if pl1 >= 29:
+        return "warning"
+    return "tone-info"
+
+
 def reading_row(title):
     row = Adw.ActionRow(title=title)
+    row.set_focusable(False)
     value = Gtk.Label()
     value.add_css_class("numeric")
     row.add_suffix(value)
@@ -385,16 +404,17 @@ def update_keyboard_options(text, changes):
     return "".join(lines)
 
 
-def make_sensor_card(title):
+def make_sensor_card(title, value_style="title-3", numeric=True):
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
-                   margin_top=10, margin_bottom=10, margin_start=10, margin_end=10)
+                   margin_top=10, margin_bottom=10, margin_start=12, margin_end=12)
     card.set_hexpand(True)
     caption = Gtk.Label(label=title)
     caption.add_css_class("dim-label")
     caption.add_css_class("caption")
-    value = Gtk.Label(label="—")
-    value.add_css_class("title-3")
-    value.add_css_class("numeric")
+    value = Gtk.Label(label="—", ellipsize=Pango.EllipsizeMode.END)
+    value.add_css_class(value_style)
+    if numeric:
+        value.add_css_class("numeric")
     card.append(caption)
     card.append(value)
     frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -407,10 +427,20 @@ def make_sensor_card(title):
 def clamped_page():
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
                   margin_top=18, margin_bottom=18, margin_start=16, margin_end=16)
-    clamp = Adw.Clamp(maximum_size=620, tightening_threshold=440, child=box)
+    clamp = Adw.Clamp(maximum_size=1060, tightening_threshold=760, child=box)
     scroll = Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                 vexpand=True)
-    return scroll, box
+    return scroll, clamp, box
+
+
+def layout_grid(grid, cards, columns):
+    child = grid.get_first_child()
+    while child is not None:
+        nxt = child.get_next_sibling()
+        grid.remove(child)
+        child = nxt
+    for index, card in enumerate(cards):
+        grid.attach(card, index % columns, index // columns, 1, 1)
 
 
 class ProfileEditor(Adw.ExpanderRow):
@@ -462,10 +492,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="Galaxy Book")
         install_css()
         self.set_icon_name("samsung-960qgk-settings")
-        self.set_default_size(620, 640)
+        self.set_default_size(940, 640)
         self.set_size_request(360, 460)
         self._loading = False
-        self._narrow = False
+        self._layout_mode = "wide"
+        self._clamps = []
+        self._column_boxes = []
         self._limit_values = []
         self._preset_busy = False
         self._cpu_busy = False
@@ -518,34 +550,67 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._show_error(*self._initial_error)
 
     def _setup_breakpoints(self):
-        condition = Adw.BreakpointCondition.parse("max-width: 560sp")
-        self._breakpoint = Adw.Breakpoint.new(condition)
-        self._breakpoint.connect("apply", self._on_narrow)
-        self._breakpoint.connect("unapply", self._on_wide)
-        self.add_breakpoint(self._breakpoint)
+        self._bp_medium = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 899sp"))
+        self._bp_narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 560sp"))
+        self.add_breakpoint(self._bp_medium)
+        self.add_breakpoint(self._bp_narrow)
+        self.connect("notify::current-breakpoint", self._on_breakpoint_changed)
+        self._apply_layout("wide")
 
-    def _on_narrow(self, *_args):
-        self._narrow = True
-        self.header.set_title_widget(self.window_title)
-        self.switcher_bar.set_reveal(True)
-        self._layout_sensors(columns=2)
+    def _on_breakpoint_changed(self, *_args):
+        current = self.get_current_breakpoint()
+        if current == self._bp_narrow:
+            self._apply_layout("narrow")
+        elif current == self._bp_medium:
+            self._apply_layout("medium")
+        else:
+            self._apply_layout("wide")
 
-    def _on_wide(self, *_args):
-        self._narrow = False
-        self.header.set_title_widget(self.switcher)
-        self.switcher_bar.set_reveal(False)
-        self._layout_sensors(columns=4)
+    def _apply_layout(self, mode):
+        self._layout_mode = mode
+        narrow = mode == "narrow"
+        wide = mode == "wide"
+        self.header.set_title_widget(self.window_title if narrow else self.switcher)
+        self.switcher_bar.set_reveal(narrow)
+        layout_grid(self.sensor_grid, self._sensor_cards, 2 if narrow else 4)
+        layout_grid(self.device_grid, self._device_cards, 1 if narrow else 3)
+        for clamp in self._clamps:
+            clamp.set_maximum_size(1060 if wide else 640)
+            clamp.set_tightening_threshold(760 if wide else 440)
+        for col_box in self._column_boxes:
+            col_box.set_orientation(
+                Gtk.Orientation.HORIZONTAL if wide else Gtk.Orientation.VERTICAL
+            )
+            col_box.set_homogeneous(wide)
+            col_box.set_spacing(24 if wide else 18)
+        self._sync_presets_visibility()
 
     def _tab(self, name, title, icon):
-        scroll, box = clamped_page()
+        scroll, clamp, box = clamped_page()
+        self._clamps.append(clamp)
         self.tabs.add_titled_with_icon(scroll, name, title, icon)
         return box
 
+    def _columns(self, parent):
+        holder = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True, spacing=24)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                       hexpand=True, valign=Gtk.Align.START)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                        hexpand=True, valign=Gtk.Align.START)
+        holder.append(left)
+        holder.append(right)
+        parent.append(holder)
+        self._column_boxes.append(holder)
+        return left, right
+
     def _build_battery(self):
         page = self._tab("battery", _("Battery"), "battery-symbolic")
+        left, right = self._columns(page)
+
         battery = Adw.PreferencesGroup(title=_("Charge"))
-        page.append(battery)
+        left.append(battery)
         self.battery_row = Adw.ActionRow(title=_("Battery status"))
+        self.battery_row.set_focusable(False)
         self.charge = Gtk.ProgressBar(valign=Gtk.Align.CENTER, width_request=110)
         self.battery_row.add_suffix(self.charge)
         battery.add(self.battery_row)
@@ -557,14 +622,17 @@ class SettingsWindow(Adw.ApplicationWindow):
         battery.add(self.limit_row)
 
         health = Adw.PreferencesGroup(title=_("Capacity"))
-        page.append(health)
+        right.append(health)
         self.health_row = Adw.ActionRow(title=_("Battery health"))
+        self.health_row.set_focusable(False)
         self.health_badge = Gtk.Label(valign=Gtk.Align.CENTER)
         self.health_badge.add_css_class("numeric")
         self.health_badge.add_css_class("heading")
         self.health_row.add_suffix(self.health_badge)
         self.design_row = Adw.ActionRow(title=_("Design capacity"))
+        self.design_row.set_focusable(False)
         self.full_row = Adw.ActionRow(title=_("Current full capacity"))
+        self.full_row.set_focusable(False)
         health.add(self.health_row)
         health.add(self.design_row)
         health.add(self.full_row)
@@ -572,22 +640,24 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _build_performance(self):
         page = self._tab("performance", _("Performance"), "power-profile-performance-symbolic")
 
-        self.sensor_grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        self.sensor_grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
         self._sensor_cards = []
         for title, attr in ((_("CPU"), "temperature"), (_("Avg. freq."), "frequency"),
                             (_("Fan"), "fan"), (_("PL1 limit"), "pl1_label")):
             card, value = make_sensor_card(title)
             setattr(self, attr, value)
             self._sensor_cards.append(card)
-        self._layout_sensors(columns=4)
+        layout_grid(self.sensor_grid, self._sensor_cards, 4)
         page.append(self.sensor_grid)
+
+        left, right = self._columns(page)
 
         self.mode_group = Adw.PreferencesGroup(title=_("Power mode"))
         self.source_pill = Gtk.Label(valign=Gtk.Align.CENTER)
         self.source_pill.add_css_class("source-pill")
         self.source_pill.add_css_class("caption")
         self.mode_group.set_header_suffix(self.source_pill)
-        page.append(self.mode_group)
+        left.append(self.mode_group)
 
         self.tier_toggle = Adw.ToggleGroup(homogeneous=True)
         self.tier_toggle.add_css_class("round")
@@ -608,34 +678,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         mode_card.append(toggle_box)
         self.mode_group.add(mode_card)
 
-        auto_group = Adw.PreferencesGroup(title=_("Automatic power switching"))
-        page.append(auto_group)
-        self.automatic = Adw.SwitchRow(title=_("Switch on AC and battery changes"),
-                                       active=self._config["enabled"])
-        self.automatic.connect("notify::active", self._on_toggle_automatic)
-        auto_group.add(self.automatic)
-
-        self.auto_rows = {}
-        for source in profiles.SOURCES:
-            row = Adw.ComboRow(title=SOURCE_LABELS[source])
-            row.set_model(tier_options())
-            row.set_selected(profiles.TIERS.index(self._config["auto"][source]))
-            row.connect("notify::selected", self._on_auto_tier_changed, source)
-            auto_group.add(row)
-            self.auto_rows[source] = row
-
-        customize_row = Adw.ActionRow(
-            title=_("Customize all 6 presets"),
-            subtitle=_("Edit Economy, Balanced, and Performance for battery and AC"),
-            activatable=True,
-        )
-        customize_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
-        customize_row.connect("activated", self._open_presets_page)
-        auto_group.add(customize_row)
-        self.customize_row = customize_row
-
         advanced_group = Adw.PreferencesGroup()
-        page.append(advanced_group)
+        left.append(advanced_group)
         self.manual_expander = Adw.ExpanderRow(
             title=_("Advanced manual controls"),
             subtitle=_("Firmware (EC) profile, Turbo Boost, and CPU limits"),
@@ -661,6 +705,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.manual_expander.add_row(row)
 
         actions_row = Adw.ActionRow()
+        actions_row.set_focusable(False)
         actions = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
         self.restore_cpu = Gtk.Button(label=_("Restore previous"))
         self.apply_cpu = Gtk.Button(label=_("Apply"))
@@ -672,19 +717,37 @@ class SettingsWindow(Adw.ApplicationWindow):
         actions_row.add_suffix(actions)
         self.manual_expander.add_row(actions_row)
 
-    def _layout_sensors(self, columns):
-        child = self.sensor_grid.get_first_child()
-        while child is not None:
-            nxt = child.get_next_sibling()
-            self.sensor_grid.remove(child)
-            child = nxt
-        for index, card in enumerate(self._sensor_cards):
-            self.sensor_grid.attach(card, index % columns, index // columns, 1, 1)
+        auto_group = Adw.PreferencesGroup(title=_("Automatic power switching"))
+        right.append(auto_group)
+        self.automatic = Adw.SwitchRow(title=_("Switch on AC and battery changes"),
+                                       active=self._config["enabled"])
+        self.automatic.connect("notify::active", self._on_toggle_automatic)
+        auto_group.add(self.automatic)
+
+        self.auto_rows = {}
+        for source in profiles.SOURCES:
+            row = Adw.ComboRow(title=SOURCE_LABELS[source])
+            row.set_model(tier_options())
+            row.set_selected(profiles.TIERS.index(self._config["auto"][source]))
+            row.connect("notify::selected", self._on_auto_tier_changed, source)
+            auto_group.add(row)
+            self.auto_rows[source] = row
+
+        customize_row = Adw.ActionRow(
+            title=_("Customize all 6 presets"),
+            subtitle=_("Edit Economy, Balanced, and Performance for battery and AC"),
+            activatable=True,
+        )
+        customize_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        customize_row.connect("activated", self._open_presets_page)
+        auto_group.add(customize_row)
+        self.customize_row = customize_row
 
     def _build_presets_page(self):
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(Adw.HeaderBar())
-        scroll, box = clamped_page()
+        scroll, clamp, box = clamped_page()
+        self._clamps.append(clamp)
         toolbar.set_content(scroll)
 
         self._draft_presets = deepcopy(self._config["presets"])
@@ -698,18 +761,27 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.source_toggle.connect("notify::active-name", self._on_editor_source_changed)
         box.append(self.source_toggle)
 
-        self.presets_group = Adw.PreferencesGroup(title=_("Battery presets"))
-        box.append(self.presets_group)
-        self.preset_editors = {}
-        for tier in profiles.TIERS:
-            editor = ProfileEditor(
-                TIER_LABELS[tier],
-                self._draft_presets[self._editing_source][tier],
-                self._presets_edited,
-            )
-            editor.connect("notify::expanded", self._editor_expanded)
-            self.preset_editors[tier] = editor
-            self.presets_group.add(editor)
+        left, right = self._columns(box)
+        self.preset_groups = {}
+        self._all_preset_editors = {}
+        for source, title, container in (
+            ("battery", _("Battery presets"), left),
+            ("ac", _("AC presets"), right),
+        ):
+            group = Adw.PreferencesGroup(title=title)
+            container.append(group)
+            self.preset_groups[source] = group
+            editors = {}
+            for tier in profiles.TIERS:
+                editor = ProfileEditor(
+                    TIER_LABELS[tier],
+                    self._draft_presets[source][tier],
+                    self._presets_edited,
+                )
+                editor.connect("notify::expanded", self._editor_expanded, source)
+                editors[tier] = editor
+                group.add(editor)
+            self._all_preset_editors[source] = editors
 
         buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         self.reset_presets = Gtk.Button(label=_("Restore defaults"))
@@ -725,39 +797,48 @@ class SettingsWindow(Adw.ApplicationWindow):
             child=toolbar, title=_("Customize presets"), tag="presets"
         )
 
+    @property
+    def preset_editors(self):
+        return self._all_preset_editors[self._editing_source]
+
+    def _sync_presets_visibility(self):
+        wide = self._layout_mode == "wide"
+        self.source_toggle.set_visible(not wide)
+        for source, group in self.preset_groups.items():
+            group.set_visible(wide or source == self._editing_source)
+
     def _open_presets_page(self, *_args):
         source = self._current_source or "battery"
         self._draft_presets = deepcopy(self._config["presets"])
         self._editing_source = source
         self.source_toggle.set_active_name(source)
-        self._load_editor_source(source)
+        self._load_all_editors()
+        self._sync_presets_visibility()
         self._presets_edited()
         self.nav.push(self.presets_page)
 
-    def _editor_expanded(self, editor, _pspec):
+    def _editor_expanded(self, editor, _pspec, source):
         if editor.get_expanded():
-            for other in self.preset_editors.values():
+            for other in self._all_preset_editors[source].values():
                 if other != editor:
                     other.set_expanded(False)
 
-    def _load_editor_source(self, source):
-        title = _("Battery presets") if source == "battery" else _("AC presets")
-        self.presets_group.set_title(title)
-        for tier, editor in self.preset_editors.items():
-            editor.load(self._draft_presets[source][tier])
+    def _load_all_editors(self):
+        for source, editors in self._all_preset_editors.items():
+            for tier, editor in editors.items():
+                editor.load(self._draft_presets[source][tier])
 
     def _on_editor_source_changed(self, toggle, _pspec):
         name = toggle.get_active_name()
         if not name or name == self._editing_source:
             return
-        self._sync_draft_from_editors()
         self._editing_source = name
-        self._load_editor_source(name)
-        self._presets_edited()
+        self._sync_presets_visibility()
 
     def _sync_draft_from_editors(self):
-        for tier, editor in self.preset_editors.items():
-            self._draft_presets[self._editing_source][tier] = editor.values()
+        for source, editors in self._all_preset_editors.items():
+            for tier, editor in editors.items():
+                self._draft_presets[source][tier] = editor.values()
 
     def _presets_edited(self, *_args):
         self._sync_draft_from_editors()
@@ -773,7 +854,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _reset_presets(self, _button):
         self._draft_presets = deepcopy(profiles.DEFAULT_PRESETS)
-        self._load_editor_source(self._editing_source)
+        self._load_all_editors()
         self._presets_edited()
 
     def _save_presets(self, _button):
@@ -785,15 +866,17 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _build_keyboard(self):
         page = self._tab("keyboard", _("Keyboard"), "input-keyboard-symbolic")
+        left, right = self._columns(page)
+
         keyboard = Adw.PreferencesGroup(title=_("Lighting"))
-        page.append(keyboard)
+        left.append(keyboard)
         self.kbd_row = Adw.ComboRow(title=_("Keyboard backlight"))
         self.kbd_row.set_model(Gtk.StringList.new(KBD_LEVELS))
         self.kbd_row.connect("notify::selected", self._on_kbd_changed)
         keyboard.add(self.kbd_row)
 
         auto = Adw.PreferencesGroup(title=_("Automatic lighting"))
-        page.append(auto)
+        right.append(auto)
         self.idle = Adw.ComboRow(title=_("Turn off when idle"))
         self.als = Adw.SwitchRow(
             title=_("Ambient light sensor"),
@@ -808,7 +891,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.apply_keyboard.connect("clicked", self._save_keyboard)
         self.idle.connect("notify::selected", self._keyboard_edited)
         self.als.connect("notify::active", self._keyboard_edited)
-        page.append(self.apply_keyboard)
+        right.append(self.apply_keyboard)
         self._keyboard_current = None
         self._keyboard_retry = False
         self._light_sensor = next((path for path in glob(f"{SYSFS}/bus/iio/devices/iio:device*")
@@ -816,17 +899,24 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _build_system(self):
         page = self._tab("system", _("System"), "preferences-system-symbolic")
-        device = Adw.PreferencesGroup(title=_("Device"))
-        page.append(device)
+
+        self.device_grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
+        self._device_cards = []
         for label, value in ((_("Model"), read("class/dmi/id/board_name") or read("class/dmi/id/product_name")),
                              (_("OS"), GLib.get_os_info("PRETTY_NAME")),
                              (_("Kernel"), os.uname().release)):
-            row, text = reading_row(label)
-            text.set_label(value or _("Unavailable"))
-            device.add(row)
+            text_value = value or _("Unavailable")
+            card, text = make_sensor_card(label, value_style="heading", numeric=False)
+            text.set_label(text_value)
+            text.set_tooltip_text(text_value)
+            self._device_cards.append(card)
+        layout_grid(self.device_grid, self._device_cards, 3)
+        page.append(self.device_grid)
+
+        left, right = self._columns(page)
 
         firmware = Adw.PreferencesGroup(title=_("Galaxy Book options"))
-        page.append(firmware)
+        left.append(firmware)
         self.switches = {}
         for name, label in FIRMWARE:
             row = Adw.SwitchRow(title=label)
@@ -835,7 +925,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.switches[name] = row
 
         health = Adw.PreferencesGroup(title=_("Power optimizations"))
-        page.append(health)
+        right.append(health)
         row_pl1, self.sys_pl1 = reading_row(_("Thermal PL1 limit"))
         health.add(row_pl1)
         row_nvme, self.sys_nvme = reading_row(_("NVMe runtime PM"))
@@ -1111,14 +1201,14 @@ class SettingsWindow(Adw.ApplicationWindow):
         fan_cls = "success" if rpm == 0 else ("warning" if rpm is not None and rpm >= 4400 else None)
         set_style_class(self.fan, SEMANTIC_CLASSES, fan_cls)
         self.pl1_label.set_label(f"{pl1} W" if pl1 is not None else _("Unavailable"))
-        pl1_cls = None if pl1 is None else ("success" if pl1 <= 15 else ("warning" if pl1 >= 29 else "accent"))
+        pl1_cls = pl1_style_class(pl1, read(PROFILE))
         set_style_class(self.pl1_label, SEMANTIC_CLASSES, pl1_cls)
         return GLib.SOURCE_CONTINUE
 
     def _refresh_system_health(self):
         pl1 = read_pl1_watts()
         self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else _("Unavailable"))
-        set_style_class(self.sys_pl1, SEMANTIC_CLASSES, "accent" if pl1 is not None else None)
+        set_style_class(self.sys_pl1, SEMANTIC_CLASSES, pl1_style_class(pl1, read(PROFILE)))
         nvme = read_nvme_pm()
         self.sys_nvme.set_label(nvme if nvme is not None else _("Unavailable"))
         nvme_cls = "success" if nvme == "auto" else ("warning" if nvme is not None else None)

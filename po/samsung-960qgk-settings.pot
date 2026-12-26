@@ -337,9 +337,6 @@ msgstr ""
 msgid "Could not read configuration."
 msgstr ""
 
-msgid "Device"
-msgstr ""
-
 msgid "Model"
 msgstr ""
 
