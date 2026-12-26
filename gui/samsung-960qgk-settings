@@ -131,7 +131,27 @@ TIER_LABELS = {
     "performance": TR.pgettext("mode", "Performance"),
 }
 SOURCE_LABELS = {"battery": _("On battery"), "ac": _("On AC")}
+NVME_PM_LABELS = {"auto": _("Auto"), "on": _("Always on")}
 KBD_LEVELS = [TR.pgettext("keyboard", "Off"), _("Low"), _("Medium"), _("High")]
+ERROR_MESSAGES = {
+    "Profile readback mismatch": _("Applied profile does not match system readback."),
+    "Unknown platform profile": _("Unknown platform profile."),
+    "Invalid automation setting": _("Invalid automation setting."),
+    "Invalid v2 profile configuration": _("Invalid profile configuration."),
+    "CPU controls unavailable": _("CPU controls unavailable"),
+    "Driver rejected requested values": _("Driver rejected requested values."),
+    "CPU settings changed. Check current values and try again.": _(
+        "CPU settings changed. Check current values and try again."
+    ),
+}
+
+
+def translate_error(message):
+    text = (message or "").strip()
+    if not text:
+        return ""
+    stripped = text.removeprefix("samsung-960qgk-set: ").strip()
+    return ERROR_MESSAGES.get(stripped, ERROR_MESSAGES.get(text, text))
 KBD_CONFIG = Path.home() / ".config/samsung-960qgk/kbd-backlight.conf"
 IDLE_TIMES = {
     0: _("Never"),
@@ -514,7 +534,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._config = profiles.load_config()
         except (ValueError, OSError) as exc:
             self._config = profiles.default_config()
-            self._initial_error = (_("Could not read saved profiles"), str(exc))
+            self._initial_error = (_("Could not read saved profiles"), translate_error(str(exc)))
         else:
             self._initial_error = None
 
@@ -1122,7 +1142,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
         else:
-            self._show_error(_("Could not apply preset"), error or _("Unknown error"))
+            self._show_error(_("Could not apply preset"), translate_error(error) or _("Unknown error"))
         self.refresh()
         return False
 
@@ -1230,7 +1250,9 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else _("Unavailable"))
         set_style_class(self.sys_pl1, SEMANTIC_CLASSES, pl1_style_class(pl1, read(PROFILE)))
         nvme = read_nvme_pm()
-        self.sys_nvme.set_label(nvme if nvme is not None else _("Unavailable"))
+        self.sys_nvme.set_label(
+            NVME_PM_LABELS.get(nvme, nvme) if nvme is not None else _("Unavailable")
+        )
         nvme_cls = "success" if nvme == "auto" else ("warning" if nvme is not None else None)
         set_style_class(self.sys_nvme, SEMANTIC_CLASSES, nvme_cls)
         nmi = read_abs("/proc/sys/kernel/nmi_watchdog") if SYSFS == "/sys" else None
@@ -1532,16 +1554,17 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _run_done(self, code, error, ok_message, finished):
         if finished is not None:
             finished(code == 0)
+        translated = translate_error(error)
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
-        elif "CPU settings changed" in error or "Os ajustes da CPU mudaram" in error:
-            self._show_error(_("CPU settings changed"), error)
+        elif "CPU settings changed" in error:
+            self._show_error(_("CPU settings changed"), translated)
         elif "dismissed" in error.lower() or "not authorized" in error.lower():
-            self._show_error(_("Authorization not granted"), error)
+            self._show_error(_("Authorization not granted"), translated)
         else:
             self._show_error(
                 _("Could not apply setting"),
-                error or _("Exit code: {code}", code=code),
+                translated or _("Exit code: {code}", code=code),
             )
         self.refresh()
         return False

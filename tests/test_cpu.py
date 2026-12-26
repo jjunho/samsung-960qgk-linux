@@ -227,7 +227,7 @@ class CpuTests(unittest.TestCase):
         window.tabs.set_visible_child_name('system')
         self.assertEqual(len(window.switches), 3)
         self.assertEqual(window.sys_pl1.get_label(), '28 W')
-        self.assertEqual(window.sys_nvme.get_label(), 'auto')
+        self.assertEqual(window.sys_nvme.get_label(), 'Automático')
         self.assertTrue(window.sys_nvme.has_css_class('success'))
 
     @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
@@ -457,7 +457,11 @@ class CpuTests(unittest.TestCase):
             self.assertFalse(w.profile_row.get_sensitive())
             self.assertEqual(w.profile_row.get_subtitle(), 'Perfil indisponível')
 
-            # Error dialog scroll/selectability
+            # Error dialog scroll/selectability & localized backend errors
+            self.assertEqual(
+                gui['translate_error']('Profile readback mismatch'),
+                'O perfil aplicado não corresponde ao estado lido no sistema.',
+            )
             error = 'samsung-960qgk-set: <detalhes> & texto\n' + 'x' * 600 + '\nFim da mensagem.'
             w._run_done(1, error, '', None)
             dialog = w.get_visible_dialog()

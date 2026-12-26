@@ -155,7 +155,7 @@ msgid "Unknown power source"
 msgstr "Alimentação desconhecida"
 
 msgid "{source} · applies the preset configured for this power source"
-msgstr "{source} · aplica o preset configurado para esta alimentação"
+msgstr "{source} · aplica a predefinição configurada para esta alimentação"
 
 msgid "Could not detect power source"
 msgstr "Não foi possível identificar a alimentação"
@@ -218,28 +218,28 @@ msgid "Waiting for next reading…"
 msgstr "Aguardando a próxima leitura…"
 
 msgid "Customize all 6 presets"
-msgstr "Personalizar os 6 presets"
+msgstr "Personalizar as 6 predefinições"
 
 msgid "Edit Economy, Balanced, and Performance for battery and AC"
 msgstr "Editar Economia, Equilibrado e Desempenho para bateria e tomada"
 
 msgid "Customize presets"
-msgstr "Personalizar presets"
+msgstr "Personalizar predefinições"
 
 msgid "Battery presets"
-msgstr "Presets na bateria"
+msgstr "Predefinições na bateria"
 
 msgid "AC presets"
-msgstr "Presets na tomada"
+msgstr "Predefinições na tomada"
 
 msgid "Restore defaults"
 msgstr "Restaurar padrões"
 
 msgid "Save presets"
-msgstr "Salvar presets"
+msgstr "Salvar predefinições"
 
 msgid "Presets saved"
-msgstr "Presets salvos"
+msgstr "Predefinições salvas"
 
 msgid "Advanced manual controls"
 msgstr "Ajuste manual avançado"
@@ -342,7 +342,7 @@ msgid "Model"
 msgstr "Modelo"
 
 msgid "OS"
-msgstr "Sistema"
+msgstr "SO"
 
 msgid "Kernel"
 msgstr "Kernel"
@@ -366,10 +366,10 @@ msgid "Thermal PL1 limit"
 msgstr "Limite térmico PL1"
 
 msgid "NVMe runtime PM"
-msgstr "NVMe runtime PM"
+msgstr "Energia do NVMe"
 
 msgid "NMI watchdog"
-msgstr "NMI watchdog"
+msgstr "Watchdog NMI"
 
 msgid "{tier} ({source}) applied"
 msgstr "{tier} ({source}) aplicado"
@@ -402,7 +402,7 @@ msgid "Could not save profiles"
 msgstr "Não foi possível salvar os perfis"
 
 msgid "Could not apply preset"
-msgstr "Não foi possível aplicar o preset"
+msgstr "Não foi possível aplicar a predefinição"
 
 msgid "Unknown error"
 msgstr "Falha desconhecida"
@@ -439,3 +439,27 @@ msgstr "Sobre o Galaxy Book"
 
 msgid "Battery, power profiles, keyboard lighting and firmware controls for the Samsung Galaxy Book4 Pro 360."
 msgstr "Controles de bateria, perfis de energia, iluminação do teclado e firmware para o Samsung Galaxy Book4 Pro 360."
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Always on"
+msgstr "Sempre ativo"
+
+msgid "Applied profile does not match system readback."
+msgstr "O perfil aplicado não corresponde ao estado lido no sistema."
+
+msgid "Unknown platform profile."
+msgstr "Perfil de energia desconhecido."
+
+msgid "Invalid automation setting."
+msgstr "Configuração de troca automática inválida."
+
+msgid "Invalid profile configuration."
+msgstr "Configuração de perfis inválida."
+
+msgid "Driver rejected requested values."
+msgstr "O driver recusou os valores solicitados."
+
+msgid "CPU settings changed. Check current values and try again."
+msgstr "Os ajustes da CPU mudaram. Confira os valores atuais e tente novamente."

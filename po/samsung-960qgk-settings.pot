@@ -438,3 +438,27 @@ msgstr ""
 
 msgid "Battery, power profiles, keyboard lighting and firmware controls for the Samsung Galaxy Book4 Pro 360."
 msgstr ""
+
+msgid "Auto"
+msgstr ""
+
+msgid "Always on"
+msgstr ""
+
+msgid "Applied profile does not match system readback."
+msgstr ""
+
+msgid "Unknown platform profile."
+msgstr ""
+
+msgid "Invalid automation setting."
+msgstr ""
+
+msgid "Invalid profile configuration."
+msgstr ""
+
+msgid "Driver rejected requested values."
+msgstr ""
+
+msgid "CPU settings changed. Check current values and try again."
+msgstr ""
