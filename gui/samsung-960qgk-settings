@@ -20,11 +20,75 @@ import galaxy_profiles as profiles
 
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 APP_ID = "org.jjunho.Samsung960qgkSettings"
 SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
+
+SEMANTIC_CLASSES = ("success", "accent", "warning", "error")
+TIER_CLASSES = ("tier-economy", "tier-balanced", "tier-performance")
+CHARGE_CLASSES = ("charge-good", "charge-mid", "charge-low")
+SOURCE_CLASSES = ("source-ac", "source-battery")
+
+APP_CSS = """
+.tier-economy toggle:checked {
+    background-color: var(--success-bg-color);
+    color: var(--success-fg-color);
+}
+.tier-balanced toggle:checked {
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+}
+.tier-performance toggle:checked {
+    background-color: var(--warning-bg-color);
+    color: var(--warning-fg-color);
+}
+progressbar.charge-good trough > progress {
+    background-color: var(--success-bg-color);
+}
+progressbar.charge-mid trough > progress {
+    background-color: var(--warning-bg-color);
+}
+progressbar.charge-low trough > progress {
+    background-color: var(--error-bg-color);
+}
+.source-pill {
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-weight: 600;
+}
+.source-ac {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
+    color: var(--accent-color);
+}
+.source-battery {
+    background-color: color-mix(in srgb, var(--success-bg-color) 18%, transparent);
+    color: var(--success-color);
+}
+"""
+_CSS_PROVIDER = None
+
+
+def install_css():
+    global _CSS_PROVIDER
+    display = Gdk.Display.get_default()
+    if display is None or _CSS_PROVIDER is not None:
+        return
+    provider = Gtk.CssProvider()
+    provider.load_from_string(APP_CSS)
+    Gtk.StyleContext.add_provider_for_display(
+        display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+    _CSS_PROVIDER = provider
+
+
+def set_style_class(widget, group, active):
+    for name in group:
+        if name != active:
+            widget.remove_css_class(name)
+    if active:
+        widget.add_css_class(active)
 
 BATTERY_DIR = "class/power_supply/BAT1"
 BATTERY_LIMIT = f"{BATTERY_DIR}/charge_control_end_threshold"
@@ -137,14 +201,16 @@ def battery_health():
 
     summary = "Saúde indisponível"
     maximum = capacity_text(full)
+    health_pct = None
     if design and design > 0 and full and full > 0:
         # The gauge can report more than the nominal capacity, even after many cycles.
         ratio = full * 100 / design
         health = min(100, round(ratio, 1))
+        health_pct = health
         summary = f"{percent(health)} · {percent(100 - health)} de desgaste estimado"
         if full > design:
             maximum += f" · {percent(ratio)} da capacidade nominal"
-    return summary, capacity_text(design), maximum
+    return summary, capacity_text(design), maximum, health_pct
 
 
 def read_fan_rpm():
@@ -376,6 +442,8 @@ class ProfileEditor(Adw.ExpanderRow):
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Galaxy Book")
+        install_css()
+        self.set_icon_name("samsung-960qgk-settings")
         self.set_default_size(620, 640)
         self.set_size_request(360, 460)
         self._loading = False
@@ -474,6 +542,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         health = Adw.PreferencesGroup(title="Capacidade")
         page.append(health)
         self.health_row = Adw.ActionRow(title="Saúde da bateria")
+        self.health_badge = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.health_badge.add_css_class("numeric")
+        self.health_badge.add_css_class("heading")
+        self.health_row.add_suffix(self.health_badge)
         self.design_row = Adw.ActionRow(title="Capacidade de fábrica")
         self.full_row = Adw.ActionRow(title="Capacidade máxima atual")
         health.add(self.health_row)
@@ -496,6 +568,10 @@ class SettingsWindow(Adw.ApplicationWindow):
 
         # Primary intent-first control: 1-click presets for the active power source
         self.mode_group = Adw.PreferencesGroup(title="Modo de energia")
+        self.source_pill = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.source_pill.add_css_class("source-pill")
+        self.source_pill.add_css_class("caption")
+        self.mode_group.set_header_suffix(self.source_pill)
         page.append(self.mode_group)
 
         self.tier_toggle = Adw.ToggleGroup(homogeneous=True)
@@ -780,19 +856,36 @@ class SettingsWindow(Adw.ApplicationWindow):
         if limit in self._limit_values:
             self.limit_row.set_selected(self._limit_values.index(limit))
         self.limit_row.set_sensitive(limit is not None)
-        summary, design, maximum = battery_health()
+        summary, design, maximum, health_pct = battery_health()
         self.health_row.set_subtitle(summary)
         self.design_row.set_subtitle(design)
         self.full_row.set_subtitle(maximum)
+        if health_pct is None:
+            self.health_badge.set_label("")
+            set_style_class(self.health_badge, SEMANTIC_CLASSES, None)
+        else:
+            label = f"{health_pct:.1f}".removesuffix(".0").replace(".", ",") + "%"
+            self.health_badge.set_label(label)
+            cls = "success" if health_pct >= 85 else ("warning" if health_pct >= 70 else "error")
+            set_style_class(self.health_badge, SEMANTIC_CLASSES, cls)
 
     def _read_battery(self):
         parts = []
         capacity = read_int(f"{BATTERY_DIR}/capacity")
+        status = read(f"{BATTERY_DIR}/status")
         self.charge.set_visible(capacity is not None)
         if capacity is not None:
             self.charge.set_fraction(capacity / 100)
             parts.append(f"{capacity}%")
-        status = read(f"{BATTERY_DIR}/status")
+            if status == "Charging" or capacity >= 50:
+                charge_cls = "charge-good"
+            elif capacity >= 20:
+                charge_cls = "charge-mid"
+            else:
+                charge_cls = "charge-low"
+            set_style_class(self.charge, CHARGE_CLASSES, charge_cls)
+        else:
+            set_style_class(self.charge, CHARGE_CLASSES, None)
         if status:
             parts.append(BATTERY_STATUS.get(status, status))
         cycles = read_int(f"{BATTERY_DIR}/cycle_count")
@@ -824,6 +917,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         source = profiles.power_source()
         self._current_source = source
         source_label = SOURCE_LABELS.get(source, "Alimentação desconhecida")
+        self.source_pill.set_label(source_label)
+        self.source_pill.set_visible(source in SOURCE_LABELS)
+        set_style_class(
+            self.source_pill,
+            SOURCE_CLASSES,
+            "source-ac" if source == "ac" else ("source-battery" if source == "battery" else None),
+        )
         self.mode_group.set_description(
             f"{source_label} · aplica o preset configurado para esta alimentação"
             if source else "Não foi possível identificar a alimentação"
@@ -832,6 +932,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         cpu = read_cpu_settings()
         tier = profiles.matching_tier(self._config, source, mode, cpu)
         self.tier_toggle.set_sensitive(source is not None and not self._preset_busy and not self._cpu_busy)
+        set_style_class(self.tier_toggle, TIER_CLASSES, f"tier-{tier}" if tier else None)
         if tier is not None:
             if self.tier_toggle.get_active_name() != tier:
                 self.tier_toggle.set_active_name(tier)
@@ -979,23 +1080,35 @@ class SettingsWindow(Adw.ApplicationWindow):
         mhz = read_cpu_mhz()
         pl1 = read_pl1_watts()
         self.temperature.set_label(f"{temp} °C" if temp is not None else "Indisponível")
+        temp_cls = None if temp is None or temp < 75 else ("error" if temp >= 90 else "warning")
+        set_style_class(self.temperature, SEMANTIC_CLASSES, temp_cls)
         self.frequency.set_label(f"{mhz:,} MHz".replace(",", ".") if mhz is not None else "Indisponível")
         self.fan.set_label(f"{rpm:,} RPM".replace(",", ".") if rpm is not None else "Indisponível")
+        fan_cls = "success" if rpm == 0 else ("warning" if rpm is not None and rpm >= 4400 else None)
+        set_style_class(self.fan, SEMANTIC_CLASSES, fan_cls)
         self.pl1_label.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
+        pl1_cls = None if pl1 is None else ("success" if pl1 <= 15 else ("warning" if pl1 >= 29 else "accent"))
+        set_style_class(self.pl1_label, SEMANTIC_CLASSES, pl1_cls)
         return GLib.SOURCE_CONTINUE
 
     def _refresh_system_health(self):
         pl1 = read_pl1_watts()
         self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
+        set_style_class(self.sys_pl1, SEMANTIC_CLASSES, "accent" if pl1 is not None else None)
         nvme = read_nvme_pm()
         self.sys_nvme.set_label(nvme if nvme is not None else "Indisponível")
+        nvme_cls = "success" if nvme == "auto" else ("warning" if nvme is not None else None)
+        set_style_class(self.sys_nvme, SEMANTIC_CLASSES, nvme_cls)
         nmi = read_abs("/proc/sys/kernel/nmi_watchdog") if SYSFS == "/sys" else None
         if nmi == "0":
             self.sys_nmi.set_label("Desligado")
+            set_style_class(self.sys_nmi, SEMANTIC_CLASSES, "success")
         elif nmi == "1":
             self.sys_nmi.set_label("Ligado")
+            set_style_class(self.sys_nmi, SEMANTIC_CLASSES, "warning")
         else:
             self.sys_nmi.set_label("Indisponível")
+            set_style_class(self.sys_nmi, SEMANTIC_CLASSES, None)
 
     def _cpu_target(self):
         return (int(not self.turbo.get_active()),

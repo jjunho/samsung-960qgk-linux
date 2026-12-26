@@ -76,6 +76,7 @@ class CpuTests(unittest.TestCase):
         self.assertEqual(window.design_row.get_subtitle(), '4.762 mAh')
         self.assertEqual(window.full_row.get_subtitle(), '4.800 mAh · 100,8% da capacidade nominal')
         self.assertEqual(window.health_row.get_subtitle(), '100% · 0% de desgaste estimado')
+        self.assertTrue(window.health_badge.has_css_class('success'))
         self.assertEqual(window.battery_row.get_subtitle(), '72 ciclos')
         (bat / 'charge_full_design').write_text('5000000')
         (bat / 'charge_full').write_text('4315000')
@@ -104,6 +105,7 @@ class CpuTests(unittest.TestCase):
         self.assertTrue(window.power_row.get_visible())
         self.assertAlmostEqual(window.charge.get_fraction(), 0.43)
         self.assertEqual(window.power_row.get_title(), 'Consumo na bateria')
+        self.assertTrue(window.charge.has_css_class('charge-mid'))
         self.assertEqual(window.power_value.get_label(), '13,2 W')
         self.assertEqual(window.power_row.get_subtitle(), 'Autonomia estimada: 2 h 24 min')
         (bat / 'current_now').write_text('-1202000')
@@ -199,6 +201,7 @@ class CpuTests(unittest.TestCase):
         self.assertEqual(len(window.switches), 3)
         self.assertEqual(window.sys_pl1.get_label(), '28 W')
         self.assertEqual(window.sys_nvme.get_label(), 'auto')
+        self.assertTrue(window.sys_nvme.has_css_class('success'))
 
     @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
     def test_window(self):
@@ -293,9 +296,21 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(w.temperature.get_label(), '53 °C')
             self.assertEqual(w.frequency.get_label(), '2.500 MHz')
             self.assertEqual(w.fan.get_label(), '0 RPM')
+            self.assertTrue(w.fan.has_css_class('success'))
             self.assertEqual(w.pl1_label.get_label(), '28 W')
+            self.assertTrue(w.pl1_label.has_css_class('accent'))
             self.assertEqual(w.tier_toggle.get_active_name(), 'balanced')
+            self.assertTrue(w.tier_toggle.has_css_class('tier-balanced'))
+            self.assertTrue(w.source_pill.has_css_class('source-ac'))
             self.assertIn('Na tomada', w.active_summary.get_label())
+
+            # Hot CPU switches temperature color to error
+            (zone / 'temp').write_text('92000')
+            w._read_sensors()
+            self.assertTrue(w.temperature.has_css_class('error'))
+            (zone / 'temp').write_text('53000')
+            w._read_sensors()
+            self.assertFalse(w.temperature.has_css_class('error'))
 
             # External profile change (e.g. Fn+F11) syncs without writing
             profile.write_text('performance')
@@ -317,6 +332,8 @@ class CpuTests(unittest.TestCase):
             wait_while(lambda: w._preset_busy)
             self.assertEqual(profile.read_text().strip(), 'low-power')
             self.assertEqual(gui['read_cpu_settings'](), (0, 8, 55))
+            self.assertTrue(w.tier_toggle.has_css_class('tier-economy'))
+            self.assertTrue(w.source_pill.has_css_class('source-battery'))
 
             # Automatic AC/battery switching controls
             self.assertFalse(w.automatic.get_active())

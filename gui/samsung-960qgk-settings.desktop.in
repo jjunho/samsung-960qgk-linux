@@ -9,3 +9,4 @@ Terminal=false
 Categories=Settings;HardwareSettings;
 Keywords=samsung;galaxy;book;bateria;battery;proteção;teclado;desempenho;firmware;
 StartupNotify=true
+StartupWMClass=org.jjunho.Samsung960qgkSettings

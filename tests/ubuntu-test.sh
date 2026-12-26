@@ -100,6 +100,7 @@ desktop=$home/.local/share/applications/samsung-960qgk-settings.desktop
 desktop-file-validate "$desktop"
 grep -Fx "Exec=$home/.local/bin/samsung-960qgk-settings" "$desktop"
 grep -Fx 'Categories=Settings;HardwareSettings;' "$desktop"
+grep -Fx 'StartupWMClass=org.jjunho.Samsung960qgkSettings' "$desktop"
 for unit in samsung-kbd-backlight samsung-power-profiles; do
 	cmp "systemd/$unit.service" "$home/.config/systemd/user/$unit.service"
 	grep -E "^--user enable .*$unit.service" /tmp/systemctl-1000
