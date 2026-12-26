@@ -26,6 +26,10 @@ echo "$*" >>"/tmp/systemctl-$UID"
 case "$*" in
   'is-active samsung-thermal-guard') echo active ;;
   'is-enabled samsung-thermal-guard') echo enabled ;;
+  'is-active --quiet thermal-profile.service'|'is-enabled --quiet thermal-profile.service')
+    test -e /etc/systemd/system/thermal-profile.service ;;
+  'is-active --quiet thermal-cap.service'|'is-enabled --quiet thermal-cap.service')
+    test -e /etc/systemd/system/thermal-cap.service ;;
   '--user is-enabled samsung-audio-route.service') exit 1 ;;
   '--user is-active --quiet samsung-power-profiles.service') test ! -e /tmp/monitor-stopped ;;
 esac
@@ -44,10 +48,31 @@ for rail in intel-rapl:0 intel-rapl-mmio:0; do
 	mkdir -p "$SYSFS_ROOT/class/powercap/$rail"
 	echo 28000000 >"$SYSFS_ROOT/class/powercap/$rail/constraint_0_power_limit_uw"
 done
+echo 25000000 >"$SYSFS_ROOT/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
+echo 64000000 >"$SYSFS_ROOT/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw"
+mkdir -p "$SYSFS_ROOT/devices/system/cpu/intel_pstate"
+echo 80 >"$SYSFS_ROOT/devices/system/cpu/intel_pstate/max_perf_pct"
+# Seed conflicting legacy thermal services and a shadowing user samsung-mode.
+mkdir -p /etc/systemd/system /usr/local/sbin /var/lib/thermal-profile /run/samsung-thermal-guard
+touch /etc/systemd/system/thermal-profile.service /etc/systemd/system/thermal-cap.service \
+	/usr/local/sbin/thermal-profile.sh
+echo 64000000 >/var/lib/thermal-profile/orig_pl2_uw
+echo '10000000 10000000' >/run/samsung-thermal-guard/state
+user install -Dm755 scripts/samsung-mode "$home/.local/bin/samsung-mode"
 if user ./scripts/install-user.sh; then echo 'missing helper not detected' >&2; exit 1; fi
 ./install.sh
+for unit in thermal-profile.service thermal-cap.service; do
+	grep -Fx "disable --now $unit" /tmp/systemctl-0
+	test ! -e "/etc/systemd/system/$unit"
+done
+test ! -e /usr/local/sbin/thermal-profile.sh
+test ! -e /var/lib/thermal-profile
+test ! -e /run/samsung-thermal-guard/state
+[ "$(cat "$SYSFS_ROOT/class/powercap/intel-rapl:0/constraint_1_power_limit_uw")" = 64000000 ]
+[ "$(cat "$SYSFS_ROOT/devices/system/cpu/intel_pstate/max_perf_pct")" = 100 ]
 if ./scripts/install-user.sh; then echo 'desktop installer accepted root' >&2; exit 1; fi
 user ./scripts/install-user.sh
+test ! -e "$home/.local/bin/samsung-mode"
 config=$home/.config/samsung-960qgk
 user sed -i 's/idle_timeout_s = 60/idle_timeout_s = 90/' "$config/kbd-backlight.conf"
 user python3 -B -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import galaxy_profiles as p; p.CONFIG.write_text(json.dumps(p.DEFAULTS))' "$home/.local/bin"
@@ -56,6 +81,14 @@ sha256sum "$config"/* > /tmp/settings.sha256
 user ./scripts/install-user.sh
 sha256sum -c /tmp/settings.sha256
 user ./verify.sh
+touch /etc/systemd/system/thermal-profile.service
+if user ./verify.sh >/dev/null 2>&1; then echo 'legacy thermal service not detected' >&2; exit 1; fi
+rm /etc/systemd/system/thermal-profile.service
+user install -Dm755 scripts/samsung-mode "$home/.local/bin/samsung-mode"
+if user env PATH="$home/.local/bin:$PATH" ./verify.sh >/dev/null 2>&1; then
+	echo 'shadowing samsung-mode not detected' >&2; exit 1
+fi
+rm "$home/.local/bin/samsung-mode"
 touch /tmp/monitor-stopped
 if user ./verify.sh >/dev/null 2>&1; then echo 'inactive service not detected' >&2; exit 1; fi
 rm /tmp/monitor-stopped

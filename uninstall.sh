@@ -27,6 +27,7 @@ if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
 	done
 	as_user rm -f "$home/.local/bin/galaxy_profiles.py" \
 		"$home/.local/bin/samsung-audio-route" \
+		"$home/.local/bin/samsung-mode" \
 		"$home/.local/bin/samsung-kbd-backlight" \
 		"$home/.local/bin/samsung-960qgk-settings" \
 		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \

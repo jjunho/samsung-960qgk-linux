@@ -47,8 +47,20 @@ if [ "$svc_enabled" != enabled ]; then
 	echo "samsung-thermal-guard is not enabled (it will not start after reboot)" >&2
 	rc=1
 fi
-if ! command -v samsung-mode >/dev/null; then
+for legacy in thermal-profile.service thermal-cap.service; do
+	if [ -e "/etc/systemd/system/$legacy" ] ||
+		systemctl is-active --quiet "$legacy" 2>/dev/null ||
+		systemctl is-enabled --quiet "$legacy" 2>/dev/null; then
+		echo "conflicting legacy service present: $legacy (run sudo ./install.sh to remove it)" >&2
+		rc=1
+	fi
+done
+mode_path=$(command -v samsung-mode 2>/dev/null || true)
+if [ -z "$mode_path" ]; then
 	echo "samsung-mode is not installed (run sudo ./install.sh)" >&2
+	rc=1
+elif [ "$mode_path" = "$HOME/.local/bin/samsung-mode" ]; then
+	echo "legacy $HOME/.local/bin/samsung-mode shadows /usr/local/bin/samsung-mode (run ./scripts/install-user.sh)" >&2
 	rc=1
 fi
 

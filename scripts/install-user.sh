@@ -44,7 +44,9 @@ fi
 if systemctl --user is-enabled samsung-audio-route.service >/dev/null 2>&1; then
 	systemctl --user disable --now samsung-audio-route.service >/dev/null 2>&1 || true
 fi
-rm -f "$HOME/.config/systemd/user/samsung-audio-route.service" "$HOME/.local/bin/samsung-audio-route"
+rm -f "$HOME/.config/systemd/user/samsung-audio-route.service" \
+	"$HOME/.local/bin/samsung-audio-route" \
+	"$HOME/.local/bin/samsung-mode"
 
 # If a previous version left the virtual sink as the default, hand the default
 # back to a real output so the desktop volume keys control that device again.

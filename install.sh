@@ -9,9 +9,10 @@ fi
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 
+SYSFS=${SYSFS_ROOT:-/sys}
 # The ceilings and sysfs paths are specific to this model. Refuse to install
 # the governor on anything else unless the caller insists.
-BOARD=$(cat "${SYSFS_ROOT:-/sys}/class/dmi/id/board_name" 2>/dev/null || true)
+BOARD=$(cat "$SYSFS/class/dmi/id/board_name" 2>/dev/null || true)
 case "$BOARD" in
 NT960QGK*) ;;
 *)
@@ -30,6 +31,51 @@ for command in systemctl python3 pkexec powerprofilesctl; do
 		exit 1
 	fi
 done
+
+# Earlier prototypes installed thermal-profile.service and thermal-cap.service.
+# They overwrite PL1, PL2 and max_perf_pct at boot or every 30 s, fighting both
+# samsung-thermal-guard (tricking its EC-yield heuristic) and the Galaxy Book
+# CPU controls. Remove them and restore the controls they altered.
+legacy_thermal=0
+legacy_pl2=""
+if [ -r /var/lib/thermal-profile/orig_pl2_uw ]; then
+	legacy_pl2=$(cat /var/lib/thermal-profile/orig_pl2_uw 2>/dev/null || true)
+fi
+for unit in thermal-profile.service thermal-cap.service; do
+	if [ -e "/etc/systemd/system/$unit" ] ||
+		systemctl is-active --quiet "$unit" 2>/dev/null ||
+		systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+		systemctl disable --now "$unit" >/dev/null 2>&1 || true
+		rm -f "/etc/systemd/system/$unit"
+		legacy_thermal=1
+	fi
+done
+if [ -e /usr/local/sbin/thermal-profile.sh ] || [ -d /var/lib/thermal-profile ]; then
+	rm -rf /usr/local/sbin/thermal-profile.sh /var/lib/thermal-profile
+	legacy_thermal=1
+fi
+if [ "$legacy_thermal" -eq 1 ]; then
+	case "$legacy_pl2" in
+	'' | *[!0-9]*)
+		legacy_pl2=$(cat "$SYSFS/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw" 2>/dev/null || true)
+		;;
+	esac
+	msr_pl2="$SYSFS/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
+	case "$legacy_pl2" in
+	'' | *[!0-9]*) ;;
+	*)
+		if [ -w "$msr_pl2" ]; then
+			printf '%s\n' "$legacy_pl2" >"$msr_pl2" 2>/dev/null || true
+		fi
+		;;
+	esac
+	max_perf="$SYSFS/devices/system/cpu/intel_pstate/max_perf_pct"
+	if [ -w "$max_perf" ]; then
+		printf '100\n' >"$max_perf" 2>/dev/null || true
+	fi
+	rm -f /run/samsung-thermal-guard/state
+	echo "removed conflicting legacy thermal services and restored power limits"
+fi
 
 install -Dm755 "$ROOT/scripts/samsung-thermal-guard.sh" /usr/local/sbin/samsung-thermal-guard.sh
 install -Dm755 "$ROOT/scripts/samsung-mode" /usr/local/bin/samsung-mode
