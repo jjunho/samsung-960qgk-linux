@@ -23,6 +23,10 @@ import time
 SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 LED = "class/leds/samsung-galaxybook::kbd_backlight"
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
+RETRY_BACKOFF_S = 15.0
+
+_ALS_REL = None
+_DBUS_STATE = None
 
 DEFAULTS = {
     "idle_timeout_s": 60,
@@ -107,54 +111,64 @@ def save_state(path, state):
 
 
 def read_lux():
+    global _ALS_REL
     override = os.environ.get("KBD_LUX")
     if override is not None:
         try:
             return float(override)
         except ValueError:
             return None
-    base = os.path.join(SYSFS, "bus/iio/devices")
-    try:
-        entries = sorted(os.listdir(base))
-    except OSError:
-        return None
-    for entry in entries:
-        rel = f"bus/iio/devices/{entry}"
-        if read_text(f"{rel}/name") != "als":
-            continue
-        raw = read_number(f"{rel}/in_illuminance_raw", float)
-        scale = read_number(f"{rel}/in_illuminance_scale", float)
-        if raw is None:
+    if _ALS_REL is None:
+        base = os.path.join(SYSFS, "bus/iio/devices")
+        try:
+            entries = sorted(os.listdir(base))
+        except OSError:
             return None
-        return raw * (scale if scale is not None else 1.0)
-    return None
+        for entry in entries:
+            rel = f"bus/iio/devices/{entry}"
+            if read_text(f"{rel}/name") == "als":
+                _ALS_REL = rel
+                break
+        if _ALS_REL is None:
+            return None
+    raw = read_number(f"{_ALS_REL}/in_illuminance_raw", float)
+    if raw is None:
+        _ALS_REL = None
+        return None
+    scale = read_number(f"{_ALS_REL}/in_illuminance_scale", float)
+    return raw * (scale if scale is not None else 1.0)
 
 
 def get_idle_ms():
+    global _DBUS_STATE
     override = os.environ.get("KBD_IDLE_MS")
     if override is not None:
         return int(override)
     try:
-        import gi
+        if _DBUS_STATE is None:
+            import gi
 
-        gi.require_version("GLib", "2.0")
-        gi.require_version("Gio", "2.0")
-        from gi.repository import Gio, GLib
+            gi.require_version("GLib", "2.0")
+            gi.require_version("Gio", "2.0")
+            from gi.repository import Gio, GLib
 
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            _DBUS_STATE = (bus, Gio, GLib, GLib.VariantType.new("(t)"))
+        bus, Gio, _GLib, reply_type = _DBUS_STATE
         reply = bus.call_sync(
             "org.gnome.Mutter.IdleMonitor",
             "/org/gnome/Mutter/IdleMonitor/Core",
             "org.gnome.Mutter.IdleMonitor",
             "GetIdletime",
             None,
-            GLib.VariantType.new("(t)"),
+            reply_type,
             Gio.DBusCallFlags.NONE,
             1000,
             None,
         )
         return int(reply.unpack()[0])
     except Exception:
+        _DBUS_STATE = None
         return 0
 
 
@@ -176,10 +190,11 @@ def write_brightness(value):
         return False
     try:
         proc = subprocess.run(
-            ["pkexec", HELPER, "keyboard-backlight", str(value)],
+            ["pkexec", "--disable-internal-agent", HELPER, "keyboard-backlight", str(value)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"samsung-kbd-backlight: write failed: {exc}", file=sys.stderr)
@@ -191,7 +206,7 @@ def write_brightness(value):
     return True
 
 
-def step(state, config, dry_run=False):
+def step(state, config, dry_run=False, retry=None, now=None):
     """Advance the state machine by one tick; returns a message or None."""
     brightness = read_number(f"{LED}/brightness")
     if brightness is None:
@@ -205,6 +220,8 @@ def step(state, config, dry_run=False):
         elif not state["auto_off"]:
             state["last_nonzero"] = 0
         state["seen"] = brightness
+        if retry is not None:
+            retry.clear()
 
     idle_ms = get_idle_ms()
     idle_due = config["idle_timeout_s"] > 0 and idle_ms >= config["idle_timeout_s"] * 1000
@@ -223,13 +240,9 @@ def step(state, config, dry_run=False):
         state["als_off"] = False
 
     want_off = idle_due or als_off
-    action = None
+    target = None
     if brightness > 0 and want_off:
-        if dry_run or write_brightness(0):
-            state["last_nonzero"] = brightness
-            state["auto_off"] = True
-            state["seen"] = 0
-            action = f"off (idle={idle_ms} ms, lux={lux})"
+        target = 0
     elif (
         brightness == 0
         and state["auto_off"]
@@ -237,12 +250,33 @@ def step(state, config, dry_run=False):
         and not want_off
     ):
         max_brightness = read_number(f"{LED}/max_brightness") or 3
-        level = min(state["last_nonzero"], max_brightness)
-        if dry_run or write_brightness(level):
-            state["auto_off"] = False
-            state["seen"] = level
-            action = f"on ({level})"
-    return action
+        target = min(state["last_nonzero"], max_brightness)
+
+    if target is None:
+        if retry is not None:
+            retry.clear()
+        return None
+
+    ts = time.monotonic() if now is None else now
+    if retry is not None and retry.get("target") == target and ts < retry.get("until", 0.0):
+        return None
+
+    if not dry_run and not write_brightness(target):
+        if retry is not None:
+            retry["target"] = target
+            retry["until"] = ts + RETRY_BACKOFF_S
+        return None
+
+    if retry is not None:
+        retry.clear()
+    if target == 0:
+        state["last_nonzero"] = brightness
+        state["auto_off"] = True
+        state["seen"] = 0
+        return f"off (idle={idle_ms} ms, lux={lux})"
+    state["auto_off"] = False
+    state["seen"] = target
+    return f"on ({target})"
 
 
 def print_status(config, state):
@@ -284,9 +318,10 @@ def main():
         parser.print_help()
         sys.exit(2)
 
+    retry = {}
     while True:
         saved = dict(state)
-        action = step(state, config, args.dry_run)
+        action = step(state, config, args.dry_run, retry=retry)
         if state != saved and not args.dry_run:
             save_state(STATE_PATH, state)
         if action:

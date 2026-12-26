@@ -61,4 +61,23 @@ assert_eq "$(cat "$LED/brightness")" 2 "ALS off ignores bright light"
 KBD_IDLE_MS=61000 "$DAEMON" --once --dry-run
 assert_eq "$(cat "$LED/brightness")" 2 "dry run does not write"
 
+# Write failures back off instead of hammering pkexec every second.
+KBD_IDLE_MS=61000 python3 - "$DAEMON" <<'PY'
+import runpy, sys
+
+mod = runpy.run_path(sys.argv[1])
+calls = []
+mod["step"].__globals__["write_brightness"] = lambda v: (calls.append(v), False)[1]
+state = {"seen": 2, "last_nonzero": 2, "auto_off": False, "als_off": False}
+config = dict(mod["DEFAULTS"], idle_timeout_s=60)
+retry = {}
+
+assert mod["step"](state, config, retry=retry, now=10.0) is None
+assert len(calls) == 1
+assert mod["step"](state, config, retry=retry, now=11.0) is None
+assert len(calls) == 1, "expected backoff to suppress immediate retry"
+assert mod["step"](state, config, retry=retry, now=26.0) is None
+assert len(calls) == 2, "expected retry after backoff expires"
+PY
+
 echo "kbd-backlight tests passed"

@@ -65,48 +65,68 @@ is_uint() {
 	return 0
 }
 
-profile_ceiling() {
+set_profile_ceiling() {
 	case "$1" in
-	low-power) printf '%s\n' "$CEIL_LOW_POWER" ;;
-	quiet) printf '%s\n' "$CEIL_QUIET" ;;
-	performance) printf '%s\n' "$CEIL_PERFORMANCE" ;;
-	*) printf '%s\n' "$CEIL_BALANCED" ;;
+	low-power) base=$CEIL_LOW_POWER ;;
+	quiet) base=$CEIL_QUIET ;;
+	performance) base=$CEIL_PERFORMANCE ;;
+	*) base=$CEIL_BALANCED ;;
 	esac
 }
 
-skin_max() {
-	local z t max=0
+# Discover thermal zone and hwmon sysfs paths once using pure bash builtins so
+# the 2 s control loop performs zero external forks on cat/awk/date.
+SKIN_FILES=()
+CPU_TEMP_FILE=""
+FAN_FILE=""
+
+discover_sensors() {
+	local z h name
+	SKIN_FILES=()
+	CPU_TEMP_FILE=""
+	FAN_FILE=""
 	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
-		case "$(cat "$z/type" 2>/dev/null)" in
-		SNS1 | SNS2 | SNS3) ;;
-		*) continue ;;
+		[ -r "$z/type" ] || continue
+		read -r name <"$z/type" 2>/dev/null || continue
+		case "$name" in
+		SNS1 | SNS2 | SNS3) SKIN_FILES+=("$z/temp") ;;
+		TCPU) [ -z "$CPU_TEMP_FILE" ] && CPU_TEMP_FILE="$z/temp" ;;
 		esac
-		t=$(cat "$z/temp" 2>/dev/null) || continue
-		is_uint "$t" || continue
-		[ "$t" -gt "$max" ] && max=$t
 	done
-	printf '%s\n' "$max"
-}
-
-cpu_temp() {
-	local z t
-	for z in "$SYSFS"/class/thermal/thermal_zone*/; do
-		[ "$(cat "$z/type" 2>/dev/null)" = TCPU ] || continue
-		t=$(cat "$z/temp" 2>/dev/null) || continue
-		is_uint "$t" || continue
-		printf '%s\n' "$t"
-		return 0
-	done
-	echo 0
-}
-
-fan_rpm() {
-	local h
 	for h in "$SYSFS"/class/hwmon/hwmon*; do
-		[ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ] || continue
-		cat "$h/fan1_input" 2>/dev/null && return
+		[ -r "$h/name" ] || continue
+		read -r name <"$h/name" 2>/dev/null || continue
+		if [ "$name" = acpi_fan ]; then
+			FAN_FILE="$h/fan1_input"
+			break
+		fi
 	done
-	echo "-"
+}
+
+read_skin_max() {
+	local f t
+	skin=0
+	for f in "${SKIN_FILES[@]}"; do
+		read -r t <"$f" 2>/dev/null || continue
+		is_uint "$t" || continue
+		[ "$t" -gt "$skin" ] && skin=$t
+	done
+}
+
+read_cpu_temp() {
+	local t
+	cpu=0
+	if [ -n "$CPU_TEMP_FILE" ] && read -r t <"$CPU_TEMP_FILE" 2>/dev/null && is_uint "$t"; then
+		cpu=$t
+	fi
+}
+
+read_fan_rpm() {
+	local r
+	fan="-"
+	if [ -n "$FAN_FILE" ] && read -r r <"$FAN_FILE" 2>/dev/null && [ -n "$r" ]; then
+		fan=$r
+	fi
 }
 
 # Write one RAPL rail, tracked independently from the other one.
@@ -118,7 +138,7 @@ fan_rpm() {
 #   - otherwise: raise it to cap.
 # Sets rail_last for the next tick and state_dirty when a write happened.
 apply_rail() {
-	local path=$1 cur=$2 last=$3
+	local path=$1 cur=$2 last=$3 now
 	rail_last=$last
 	if ! is_uint "$cur" || [ "$cur" -eq "$cap" ]; then
 		return 0
@@ -129,11 +149,15 @@ apply_rail() {
 	rail_last=$cap
 	state_dirty=1
 	if [ "$DRY_RUN" != 0 ]; then
-		log "$(date '+%F %T') dry-run: would set $cap on $path"
+		printf -v now '%(%F %T)T' -1
+		log "$now dry-run: would set $cap on $path"
 	elif ! printf '%s\n' "$cap" >"$path" 2>/dev/null; then
-		log "$(date '+%F %T') warning: could not write $cap to $path"
+		printf -v now '%(%F %T)T' -1
+		log "$now warning: could not write $cap to $path"
 	fi
 }
+
+discover_sensors
 
 cap=0
 cool_ticks=0
@@ -157,8 +181,10 @@ ticks=0
 trap 'exit 0' TERM INT
 while :; do
 	ticks=$((ticks + 1))
-	profile=$(cat "$PROFILE" 2>/dev/null || echo balanced)
-	base=$(profile_ceiling "$profile")
+	profile=""
+	read -r profile <"$PROFILE" 2>/dev/null || profile="balanced"
+	[ -n "$profile" ] || profile="balanced"
+	set_profile_ceiling "$profile"
 	# A profile change rewrites the EC limits: start again from its ceiling.
 	if [ "$profile" != "$last_profile" ] || [ "$cap" -eq 0 ]; then
 		cap=$base
@@ -168,9 +194,11 @@ while :; do
 	[ "$cap" -gt "$base" ] && cap=$base
 
 	# CPU busy percentage over the last tick (idle recovery needs it).
-	_busy="" _idle=""
-	if read -r _busy _idle < <(awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $5}' /proc/stat 2>/dev/null) &&
-		is_uint "$_busy" && is_uint "$_idle"; then
+	if read -r _tag _u _n _s _i _io _irq _sirq _rest </proc/stat 2>/dev/null &&
+		[ "$_tag" = cpu ] && is_uint "$_u" && is_uint "$_n" && is_uint "$_s" &&
+		is_uint "$_i" && is_uint "$_io" && is_uint "$_irq" && is_uint "$_sirq"; then
+		_busy=$((_u + _n + _s + _io + _irq + _sirq))
+		_idle=$_i
 		if [ -n "$prev_busy" ]; then
 			_db=$((_busy - prev_busy))
 			_di=$((_idle - prev_idle))
@@ -184,12 +212,12 @@ while :; do
 		prev_idle=$_idle
 	fi
 
-	skin=$(skin_max)
+	read_skin_max
 	[ -n "$prev_skin" ] || prev_skin=$skin
-	cpu=$(cpu_temp)
-	fan=$(fan_rpm)
-	cur=$(cat "$PL1" 2>/dev/null) || cur=-1
-	cur_mmio=$(cat "$MMIO_PL1" 2>/dev/null) || cur_mmio=-1
+	read_cpu_temp
+	read_fan_rpm
+	read -r cur <"$PL1" 2>/dev/null || cur=-1
+	read -r cur_mmio <"$MMIO_PL1" 2>/dev/null || cur_mmio=-1
 
 	# The EC may rewrite the limit on a profile or power-source change.
 	# The corrected ceiling is applied after the controller step below.
@@ -231,7 +259,8 @@ while :; do
 	# and would otherwise fill the journal.
 	key="$profile $cap"
 	if [ "$key" != "$last_logged" ]; then
-		log "$(date '+%F %T') profile=$profile base=$base cap=$cap skin=$skin cpu=$cpu rpm=$fan"
+		printf -v now '%(%F %T)T' -1
+		log "$now profile=$profile base=$base cap=$cap skin=$skin cpu=$cpu rpm=$fan"
 		last_logged=$key
 	fi
 

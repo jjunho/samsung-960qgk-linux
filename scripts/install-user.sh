@@ -85,6 +85,9 @@ EOF
 fi
 install -Dm644 "$ROOT/systemd/samsung-kbd-backlight.service" \
 	"$HOME/.config/systemd/user/samsung-kbd-backlight.service"
+# Older versions enabled samsung-kbd-backlight under default.target; remove
+# that link so it stays tied to graphical-session.target.
+rm -f "$HOME/.config/systemd/user/default.target.wants/samsung-kbd-backlight.service"
 
 # The monitor only applies presets after the user enables them in Galaxy Book.
 install -Dm644 "$ROOT/gui/galaxy_profiles.py" "$HOME/.local/bin/galaxy_profiles.py"
