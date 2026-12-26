@@ -58,6 +58,6 @@ sudo "$ACPI_DIR/scripts/03-install-test-entry.sh"
 
 echo
 echo "=== Done ==="
-echo "Reboot and select \"Ubuntu (TESTE - correcao ACPI ventoinha)\" from the GRUB menu,"
+echo "Reboot and select \"Ubuntu (TEST - ACPI fan override)\" from the GRUB menu,"
 echo "then run ./acpi/scripts/verify.sh to confirm the fix is active."
 echo "Your default boot entry and any other OS entries (e.g. Windows) were not touched."

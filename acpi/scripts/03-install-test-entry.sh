@@ -34,16 +34,16 @@ UUID="$(findmnt -no UUID /)"
 CMDLINE="$(grep -o 'BOOT_IMAGE=[^ ]*\s\+\K.*' /proc/cmdline 2>/dev/null || sed -E 's/^BOOT_IMAGE=\S+\s*//' /proc/cmdline)"
 
 CUSTOM=/etc/grub.d/40_custom
-MARKER="960QGK ACPI fan fix — TESTE"
+MARKER="960QGK ACPI fan fix — TEST"
 
-if grep -q "$MARKER" "$CUSTOM" 2>/dev/null; then
+if grep -qE "960QGK ACPI fan fix — TESTE?" "$CUSTOM" 2>/dev/null; then
 	echo "==> $CUSTOM already has the test entry, leaving it as-is."
 else
 	echo "==> Appending test entry to $CUSTOM"
 	cat >>"$CUSTOM" <<EOF
 
 # --- $MARKER ---
-menuentry "Ubuntu (TESTE - correcao ACPI ventoinha)" {
+menuentry "Ubuntu (TEST - ACPI fan override)" {
     search --no-floppy --fs-uuid --set=root $UUID
     linux /boot/vmlinuz-$KVER $CMDLINE
     initrd /boot/acpi_override.img /boot/initrd.img-$KVER
@@ -56,5 +56,5 @@ echo "==> Regenerating GRUB config (update-grub) ..."
 update-grub
 
 echo
-echo "Done. Reboot and select \"Ubuntu (TESTE - correcao ACPI ventoinha)\" from the GRUB menu."
+echo "Done. Reboot and select \"Ubuntu (TEST - ACPI fan override)\" from the GRUB menu."
 echo "Your default entry and any other OS entries were not modified."

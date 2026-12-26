@@ -18,14 +18,24 @@ register for them, so the logic lives in userspace on Linux too.
 
 `scripts/samsung-kbd-backlight` (installed to `~/.local/bin` by
 `scripts/install-user.sh`, run by the user unit
-`samsung-kbd-backlight.service`):
+`samsung-kbd-backlight.service`) is event-driven:
 
-- idle time comes from `org.gnome.Mutter.IdleMonitor.GetIdletime`;
-- ambient light comes from the IIO `als` device
-  (`/sys/bus/iio/devices/iio:device0`, lux = `in_illuminance_raw × scale`);
-- the LED is read from sysfs and written through the existing privileged
-  helper `/usr/local/libexec/samsung-960qgk-set keyboard-backlight N`
-  (polkit rule installed by `install.sh`), so the daemon runs unprivileged;
+- reading `/sys/class/leds/samsung-galaxybook::kbd_backlight/brightness` on
+  `samsung-galaxybook` triggers an ACPI SCAI/SABI BIOS call that fires a
+  broadcast SMM SMI across all 22 CPU threads; the daemon therefore reads
+  `brightness` only once at startup (and on `SIGUSR1` after manual GUI writes),
+  never in a polling loop (verified 0 SMIs at idle via `MSR_SMI_COUNT` and
+  `turbostat`);
+- hardware `Fn+F9` changes arrive immediately via `POLLPRI` on
+  `brightness_hw_changed` (kernel RAM cache, 0 SMIs) and UPower
+  `BrightnessChanged` signals on the system D-Bus;
+- idle and activity transitions use `org.gnome.Mutter.IdleMonitor`
+  `AddIdleWatch` / `AddUserActiveWatch` (`WatchFired` signals, 0 polling);
+- ambient light is read from the IIO `als` device (`in_illuminance_raw × scale`,
+  0 SMIs) every 3 s only when `als = 1`;
+- writes go through the existing privileged helper
+  `/usr/local/libexec/samsung-960qgk-set keyboard-backlight N` (polkit rule
+  installed by `install.sh`), so the daemon runs unprivileged;
 - the last non-zero level set by the user (Fn key or the GUI) is remembered
   in `$XDG_RUNTIME_DIR/samsung-kbd-backlight-<uid>.state` and restored when
   activity returns or the room gets dark again; a manual off is respected;

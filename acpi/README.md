@@ -55,7 +55,7 @@ This runs:
 2. `./acpi/scripts/02-build-override.sh` — patches `_FST`, compiles `ssdt-ietmfix.dsl` and packages `acpi/out/acpi_override.img`
 3. `sudo ./acpi/scripts/03-install-test-entry.sh` — installs `/boot/acpi_override.img` and appends a separate GRUB test menu entry without touching your default boot entry
 
-Reboot, choose **`Ubuntu (TESTE - correcao ACPI ventoinha)`** in GRUB, and verify:
+Reboot, choose **`Ubuntu (TEST - ACPI fan override)`** in GRUB, and verify:
 
 ```bash
 ./acpi/scripts/verify.sh
@@ -72,7 +72,7 @@ sudo ./acpi/scripts/04-install-default.sh
 
 This configures `GRUB_EARLY_INITRD_LINUX_CUSTOM="acpi_override.img"` in
 `/etc/default/grub` so every future kernel entry automatically loads
-`/boot/acpi_override.img`, and removes the temporary `TESTE` entry from
+`/boot/acpi_override.img`, and removes the temporary `TEST` entry from
 `/etc/grub.d/40_custom`.
 
 ### Rollback

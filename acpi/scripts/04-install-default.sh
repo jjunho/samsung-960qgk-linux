@@ -4,7 +4,7 @@
 # survives future kernel updates automatically.
 #
 # Only run this AFTER ./acpi/scripts/verify.sh has confirmed the override works
-# via the separate TESTE GRUB entry.
+# via the separate TEST GRUB entry.
 #
 # Must be run with sudo.
 set -euo pipefail
@@ -41,7 +41,7 @@ if [ -f "$CUSTOM" ]; then
 	cp "$CUSTOM" "$BACKUP"
 	chmod -x "$BACKUP"
 fi
-echo "==> Resetting $CUSTOM to the stock stub (removes TESTE entries)"
+echo "==> Resetting $CUSTOM to the stock stub (removes TEST entries)"
 cat >"$CUSTOM" <<'STUB'
 #!/bin/sh
 exec tail -n +3 $0

@@ -99,7 +99,15 @@ throttle active workloads:
   while keeping 120 Hz during motion.
 - **Panel Self Refresh (`i915.enable_psr`)**: forcing `i915.enable_psr=0` on
   the kernel command line keeps the display link active and can add ~1–2.5 W
-  at idle; only keep it if your kernel triggers panel flicker without it.
+  at idle; removing it enables PSR2 with selective fetch (`SLEEP` state
+  verified in `i915_edp_psr_status`). Only keep `i915.enable_psr=0` if your
+  kernel triggers panel flicker without it.
+- **HDR vs SDR**: enabling HDR in GNOME Settings pins `intel_backlight` at max
+  and dims SDR content in the compositor colour pipeline, adding GPU overhead
+  on battery; disable HDR when not viewing HDR content.
+- **Keyboard backlight SMI avoidance**: `scripts/samsung-kbd-backlight` is
+  event-driven (`brightness_hw_changed` + `Mutter.IdleMonitor`) because polling
+  `kbd_backlight/brightness` triggers a broadcast SMI across all CPU threads.
 - **EasyEffects DSP**: the full Dolby chain uses continuous CPU when streams
   are active; switch to `Flat (Bypass)` on headphones or when maximizing
   battery runtime.

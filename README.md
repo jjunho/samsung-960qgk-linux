@@ -15,12 +15,12 @@ and reverse-engineering notes in `docs/` are reference material, not setup steps
 |---|---|---|
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
 | `sysctl/` + `udev/` | Low-wakeup power tuning (`nmi_watchdog=0`, `dirty_writeback_centisecs=1500`, NVMe PCIe runtime PM `auto`) for deeper idle C-states without sacrificing speed | working |
-| `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
+| `scripts/samsung-mode` | aligns `power-profiles-daemon`/EPP across all 4 EC profiles (including `quiet` and `quiet` → `low-power`), plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
 | `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, the keyboard backlight service, and legacy supervisor cleanup | working |
-| `gui/samsung-960qgk-settings` | Adaptive GTK4/libadwaita window (`en`, `pt`, `ko` via GNU gettext `.po` catalogs in `po/`) for battery readings, charge limits, 2×3 energy presets, manual CPU controls, keyboard lighting and system health | working |
-| `gui/galaxy_profiles.py` | Optional switching between saved AC and battery settings, with readback and rollback on failure | working |
-| `scripts/samsung-kbd-backlight` | keyboard backlight automation: idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
+| `gui/samsung-960qgk-settings` | Adaptive GTK4/libadwaita window (`en`, `pt`, `ko` via GNU gettext `.po` catalogs in `po/`) for battery readings, charge limits, 2×3 energy presets, manual CPU controls, keyboard lighting, system health and an About/diagnostics dialog | working |
+| `gui/galaxy_profiles.py` | Optional switching between saved AC and battery settings, with PPD alignment, flock serialization, readback and rollback on failure | working |
+| `scripts/samsung-kbd-backlight` | event-driven keyboard backlight automation (`brightness_hw_changed`, UPower, `Mutter.IdleMonitor`, 0 SMIs at idle): idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
 | `acpi/` | optional, non-destructive ACPI DSDT + SSDT override fixing `FAN0._FST` (restores `fan1_input` RPM) and `IETM`/DPTF boot errors (`acpi/README.md`) | working |
 | `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles, panel ColorEngine configs, DAX3/APO audio tuning, Samsung Update catalog and the Intel DTT DataVault from this unit's own Windows partition | reference |
@@ -88,7 +88,7 @@ sudo apt install acpica-tools cpio
 ./acpi/install.sh
 ```
 
-Reboot into the separate **`Ubuntu (TESTE - correcao ACPI ventoinha)`** GRUB
+Reboot into the separate **`Ubuntu (TEST - ACPI fan override)`** GRUB
 entry, confirm with `./acpi/scripts/verify.sh`, and then optionally promote it
 to your default boot path (so it survives future kernel updates) with
 `sudo ./acpi/scripts/04-install-default.sh`. See [`acpi/README.md`](acpi/README.md)
@@ -160,53 +160,58 @@ to any window size (switching between a header bar `ViewSwitcher` on wide
 windows and a bottom `ViewSwitcherBar` on narrow windows via `Adw.Breakpoint`
 + `Adw.Clamp`). Use the four tabs:
 
-- **Bateria**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
+- **Battery**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
   status, cycle count, charging power or battery draw, and estimated runtime
-  while discharging. Under **Capacidade**, compare design capacity
+  while discharging. Under **Capacity**, compare design capacity
   and current full capacity in mAh. Health is the full-to-design ratio capped
   at 100%. Estimated wear is the remainder. Neither depends on the charge
   limit. A reading above design capacity is shown without implying negative wear.
-- **Desempenho**: live cards for CPU temperature, average frequency, fan RPM
+- **Performance**: live cards for CPU temperature, average frequency, fan RPM
   and active PL1 limit (4 columns wide, 2×2 narrow). Switch immediately between
-  **Economia**, **Equilibrado** and **Desempenho** for the current power source
+  **Economy**, **Balanced** and **Performance** for the current power source
   (battery or AC) in one click; the hardware `Fn+F11` hotkey also stays in sync
   with the window. Configure automatic AC/battery switching, open
-  **Personalizar os 6 presets** to edit or reset all six presets, or expand
-  **Ajuste manual avançado** for direct EC profile, Turbo Boost and CPU
+  **Customize all 6 presets** to edit or reset all six presets, or expand
+  **Advanced manual controls** for direct EC profile, Turbo Boost and CPU
   percentage controls with session undo.
-- **Teclado**: change brightness immediately. Choose an idle timeout and
-  whether to turn off the backlight in bright rooms. **Aplicar** saves these
+- **Keyboard**: change brightness immediately. Choose an idle timeout and
+  whether to turn off the backlight in bright rooms. **Apply** saves these
   two settings and restarts only the keyboard service. The ambient light
   reading is in lux. See [keyboard automation](#keyboard-backlight-automation)
   for custom light thresholds.
-- **Sistema**: check the model, OS, kernel, hardware switches (turn on when the
+- **System**: check the model, OS, kernel, hardware switches (turn on when the
   lid opens, block microphone recording, USB charging while off) and live
   power-tuning status (PL1, NVMe runtime PM, NMI watchdog).
+
+The header bar primary menu (`F10`) opens the native **About Galaxy Book**
+dialog (`Adw.AboutDialog`) with version, repository links, license and live
+troubleshooting diagnostics.
 
 Live power, CPU and fan readings refresh every two seconds. Missing
 controls are disabled. If a write fails, the dialog shows the full error,
 with selectable text and scrolling for long messages.
 
-The app reads sysfs directly. It uses `powerprofilesctl` for the three standard
-profiles and `pkexec` for quiet mode and device-specific writes. The polkit
-rule authorizes the active local user to run the root-owned, input-validating
-helper `/usr/local/libexec/samsung-960qgk-set` without a password prompt.
+The app reads sysfs directly. It aligns `powerprofilesctl` first and uses
+`pkexec` via the root-owned, input-validating helper
+`/usr/local/libexec/samsung-960qgk-set` whenever the EC profile differs (such
+as `quiet` or `quiet` → `low-power`) and for device-specific writes, authorized
+without a password prompt by the polkit rule for the active local user.
 
 ### Six calibrated power presets (2 × 3: Battery / AC)
 
-Under **Desempenho**, choose **Economia**, **Equilibrado** or **Desempenho**
+Under **Performance**, choose **Economy**, **Balanced** or **Performance**
 to apply the calibrated preset for the current power source, or enable
-**Alternar ao trocar entre tomada e bateria** to switch automatically. Open
-**Personalizar os 6 presets** to customize any preset or restore defaults:
+**Switch on AC and battery changes** to switch automatically. Open
+**Customize all 6 presets** to customize any preset or restore defaults:
 
 | Source | Preset | Mode (PL1) | Turbo Boost | CPU range |
 |---|---|---|---|---|
-| Battery | Economia | Econômico (15 W, 0 RPM) | On | 8–55% |
-| Battery | Equilibrado *(default)* | Econômico (15 W) | On | 8–70% |
-| Battery | Desempenho | Equilibrado (28 W) | On | 8–85% |
-| AC | Economia | Silencioso (25 W) | On | 8–75% |
-| AC | Equilibrado *(default)* | Equilibrado (28 W) | On | 8–100% |
-| AC | Desempenho | Desempenho (34 W) | On | 10–100% |
+| Battery | Economy | Low-power (15 W, fan off) | On | 8–55% |
+| Battery | Balanced *(default)* | Low-power (15 W, fan off) | On | 8–70% |
+| Battery | Performance | Balanced (28 W) | On | 8–85% |
+| AC | Economy | Quiet (25 W) | On | 8–75% |
+| AC | Balanced *(default)* | Balanced (28 W) | On | 8–100% |
+| AC | Performance | Performance (34 W) | On | 10–100% |
 
 Why Turbo stays **On** on battery: on the Core Ultra 7 155H, disabling Turbo
 locks P-cores at 1.4 GHz and E-cores at 0.9 GHz, hurting both responsiveness
@@ -246,9 +251,11 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 
 ```bash
 ./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
-./tests/gui-set-test.sh         # privileged sysfs writer against a fake tree
+./tests/gui-set-test.sh         # privileged sysfs writer and samsung-mode against a fake tree
 ./tests/kbd-backlight-test.sh   # keyboard backlight automation against a fake tree
 python3 -B tests/test_profiles.py -v
+python3 -B tests/test_i18n.py -v
+python3 -B tests/test_cpu.py -v
 python3 -B tests/test_acpi_patch.py -v
 ./tests/ubuntu-test.sh          # disposable Ubuntu 26.04 container (requires Docker)
 ./verify.sh                     # read-only checks on the installed laptop
