@@ -31,13 +31,13 @@ DKMS packages this machine needs; see [docs/audio.md](docs/audio.md).
 
 Use Ubuntu 26.04 Desktop with GNOME, systemd and the `samsung-galaxybook`
 kernel driver. Run these commands from your normal desktop session, not a
-root shell. The private repository requires GitHub access.
+root shell.
 
 ```bash
 sudo apt update
 sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
   pkexec polkitd power-profiles-daemon desktop-file-utils kmod
-git clone -b master git@github.com:jjunho/samsung-960qgk-linux.git
+git clone -b master https://github.com/jjunho/samsung-960qgk-linux.git
 cd samsung-960qgk-linux
 sudo ./install.sh
 ./scripts/install-user.sh
@@ -126,7 +126,9 @@ The interface is in Brazilian Portuguese. Use the four tabs at the top of the wi
   limit. A reading above design capacity is shown without implying negative wear.
 - **Desempenho**: read CPU temperature, average frequency and fan RPM. Under
   **Ajustes manuais**, the energy profile takes effect immediately. Choose
-  Econômico, Silencioso, Equilibrado or Desempenho. Set Turbo Boost and
+  Econômico, Silencioso, Equilibrado or Desempenho (the hardware `Fn+F11`
+  hotkey also cycles all four via `samsung-galaxybook` and stays in sync with
+  the window). Set Turbo Boost and
   minimum/maximum CPU performance percentages, then press **Aplicar**.
   **Restaurar anterior** restores the previous CPU settings during the same
   session if the current settings still match the last change.

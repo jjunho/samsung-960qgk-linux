@@ -56,6 +56,11 @@ class CpuTests(unittest.TestCase):
                     change(before + ('1', '25', '70'))
             self.assertEqual(self.helper['cpu_state'](), before)
 
+    def test_helper_ignores_sysfs_root_as_root(self):
+        with patch('os.geteuid', return_value=0):
+            root_helper = runpy.run_path(str(HELPER))
+        self.assertEqual(root_helper['SYSFS'], '/sys')
+
     def check_battery(self, window):
         bat = self.root / 'class/power_supply/BAT1'
         bat.mkdir(parents=True)
@@ -252,6 +257,14 @@ class CpuTests(unittest.TestCase):
             profile.write_text('balanced')
             w.refresh()
             self.assertFalse(w.profile_row.get_subtitle())
+            profile.write_text('performance')
+            w._read_sensors()
+            self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Desempenho')
+            calls.assert_not_called()
+            profile.write_text('balanced')
+            w._read_sensors()
+            self.assertEqual(w.profile_row.get_selected_item().get_string(), 'Equilibrado')
+            calls.assert_not_called()
             self.assertFalse(w.automatic.get_active())
             self.assertFalse(w.save_profiles.get_sensitive())
             w.performance.set_visible_child_name('automatic')

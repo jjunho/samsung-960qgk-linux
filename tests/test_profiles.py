@@ -130,6 +130,17 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(self.monitor.failures, 3)
             self.assertEqual(len([c for c in self.calls if c[-1] == 'balanced']), 3)
 
+    def test_rollback_failure_preserves_original_error(self):
+        def fail_every_call(*args):
+            if args[0] == 'powerprofilesctl':
+                self.mode.write_text('balanced')
+                return
+            raise PermissionError(f'denied: {args[3]}')
+
+        with patch.object(profiles, 'run', side_effect=fail_every_call), patch('sys.stderr'):
+            with self.assertRaisesRegex(PermissionError, 'denied: cpu'):
+                profiles.apply_profile(self.settings['ac'])
+
 
 if __name__ == '__main__':
     unittest.main()

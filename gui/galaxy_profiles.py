@@ -84,9 +84,12 @@ def apply_profile(profile):
         if mode_file.read_text().strip() != profile["mode"] or cpu_state() != target:
             raise OSError("Profile readback mismatch")
     except (OSError, subprocess.SubprocessError):
-        if mode_file.read_text().strip() != original:
-            change_mode(original)
-        change_cpu(before)
+        try:
+            if mode_file.read_text().strip() != original:
+                change_mode(original)
+            change_cpu(before)
+        except (OSError, subprocess.SubprocessError) as rollback_exc:
+            print(f"rollback: {rollback_exc}", file=sys.stderr, flush=True)
         raise
 
 

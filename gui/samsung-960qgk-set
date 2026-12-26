@@ -4,13 +4,13 @@
 Only the handful of keys the GUI exposes can be written, each with a validated
 value, so the polkit rule in polkit/50-samsung-960qgk-settings.rules can allow
 the active local user to run this helper without a password prompt.
-SYSFS_ROOT exists for the test suite.
+SYSFS_ROOT exists for unprivileged tests and is ignored when running as root.
 """
 
 import os
 import sys
 
-SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
+SYSFS = "/sys" if os.geteuid() == 0 else os.environ.get("SYSFS_ROOT", "/sys")
 ATTRS = ("power_on_lid_open", "block_recording", "usb_charging")
 PROFILES = ("low-power", "quiet", "balanced", "performance")
 PSTATE = "devices/system/cpu/intel_pstate"

@@ -537,12 +537,15 @@ class SettingsWindow(Adw.ApplicationWindow):
         values = [value for value, _, _ in PROFILES]
         self.profile_row.set_sensitive(profile in values)
         if profile not in values:
-            self.profile_row.set_model(None)
+            if self.profile_row.get_model() is not None:
+                self.profile_row.set_model(None)
             self.profile_row.set_subtitle("Perfil indisponível")
             return
         if self.profile_row.get_model() is None:
             self.profile_row.set_model(profile_options())
-        self.profile_row.set_selected(values.index(profile))
+        index = values.index(profile)
+        if self.profile_row.get_selected() != index:
+            self.profile_row.set_selected(index)
 
     def _preset_changed(self, *_args):
         self._draft = {key: editor.values() for key, editor in self.editors.items()}
@@ -609,6 +612,12 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _read_sensors(self):
         self._update_automation()
+        if not self._loading:
+            self._loading = True
+            try:
+                self._refresh_profile()
+            finally:
+                self._loading = False
         self._read_battery()
         self._read_light()
         rpm = read_fan_rpm()
