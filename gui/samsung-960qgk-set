@@ -61,14 +61,14 @@ def validate_cpu(values):
 def apply_cpu(target):
     current = cpu_state()
     if None in current:
-        raise OSError("Controles da CPU indisponíveis")
+        raise OSError("CPU controls unavailable")
     # Raise the ceiling first only if the new floor exceeds the old ceiling.
     order = (2, 1) if int(target[1]) > int(current[2]) else (1, 2)
     for i in (*order, 0):
         if current[i] != target[i]:
             write(f"{PSTATE}/{CPU_KEYS[i]}", target[i])
     if cpu_state() != target:
-        raise OSError("O driver não aceitou os valores solicitados")
+        raise OSError("Driver rejected requested values")
 
 
 def set_cpu(args):
@@ -76,15 +76,15 @@ def set_cpu(args):
     validate_cpu(before)
     validate_cpu(target)
     if cpu_state() != before:
-        fail("Os ajustes da CPU mudaram. Confira os valores e tente novamente.")
+        fail("CPU settings changed. Check current values and try again.")
     try:
         apply_cpu(target)
     except OSError as exc:
         try:
             apply_cpu(before)
         except OSError:
-            fail(f"{exc}. Não foi possível restaurar os ajustes da CPU.")
-        fail(f"{exc}. Ajustes anteriores mantidos.")
+            fail(f"{exc}. Could not restore previous CPU settings.")
+        fail(f"{exc}. Previous settings kept.")
 
 
 def main(argv):

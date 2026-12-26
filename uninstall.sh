@@ -25,13 +25,16 @@ if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
 			as_user rm -f "$file"
 		fi
 	done
-	as_user rm -f "$home/.local/bin/galaxy_profiles.py" \
+	as_user rm -f "$home/.local/bin/galaxy_i18n.py" \
+		"$home/.local/bin/galaxy_profiles.py" \
 		"$home/.local/bin/samsung-audio-route" \
 		"$home/.local/bin/samsung-mode" \
 		"$home/.local/bin/samsung-kbd-backlight" \
 		"$home/.local/bin/samsung-960qgk-settings" \
 		"$home/.local/share/applications/samsung-960qgk-settings.desktop" \
-		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"
+		"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg" \
+		"$home/.local/share/locale/pt/LC_MESSAGES/samsung-960qgk-settings.mo" \
+		"$home/.local/share/locale/ko/LC_MESSAGES/samsung-960qgk-settings.mo"
 	as_user systemctl --user daemon-reload
 	echo "removed the user services and GUI for $SUDO_USER"
 else

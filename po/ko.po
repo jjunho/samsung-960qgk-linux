@@ -1,0 +1,434 @@
+# Korean translation for Galaxy Book (samsung-960qgk-settings).
+# Copyright (C) 2026 samsung-960qgk-linux contributors
+# This file is distributed under the MIT license.
+msgid ""
+msgstr ""
+"Project-Id-Version: samsung-960qgk-settings\n"
+"Language: ko\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Battery"
+msgstr "배터리"
+
+msgid "Performance"
+msgstr "성능"
+
+msgid "Keyboard"
+msgstr "키보드"
+
+msgid "System"
+msgstr "시스템"
+
+msgid "Unavailable"
+msgstr "사용 불가"
+
+msgid "unavailable"
+msgstr "사용 불가"
+
+msgid "Close"
+msgstr "닫기"
+
+msgid "Apply"
+msgstr "적용"
+
+msgid "Working…"
+msgstr "적용 중…"
+
+msgid "Retry"
+msgstr "다시 시도"
+
+msgid "On"
+msgstr "켜짐"
+
+msgid "Off"
+msgstr "꺼짐"
+
+msgid "Charge"
+msgstr "충전"
+
+msgid "Battery status"
+msgstr "배터리 상태"
+
+msgid "Charge limit"
+msgstr "충전 제한"
+
+msgid "80% (maximum protection)"
+msgstr "80% (최대 보호)"
+
+msgid "100% (no limit)"
+msgstr "100% (제한 없음)"
+
+msgid "Capacity"
+msgstr "용량"
+
+msgid "Battery health"
+msgstr "배터리 수명"
+
+msgid "Design capacity"
+msgstr "설계 용량"
+
+msgid "Current full capacity"
+msgstr "현재 최대 용량"
+
+msgid "charging"
+msgstr "충전 중"
+
+msgid "discharging"
+msgstr "방전 중"
+
+msgid "full"
+msgstr "완충"
+
+msgid "not charging"
+msgstr "충전 안 함"
+
+msgid "Battery draw"
+msgstr "배터리 소비 전력"
+
+msgid "Charging power"
+msgstr "충전 전력"
+
+msgid "Runtime unavailable"
+msgstr "예상 시간 확인 불가"
+
+msgid "Estimated runtime: {duration}"
+msgstr "예상 사용 시간: {duration}"
+
+msgid "less than 1 min"
+msgstr "1분 미만"
+
+msgid "{hours} h {minutes:02d} min"
+msgstr "{hours}시간 {minutes:02d}분"
+
+msgid "{minutes} min"
+msgstr "{minutes}분"
+
+msgid "1 cycle"
+msgid_plural "{n} cycles"
+msgstr[0] "{n}회"
+
+msgid "Health unavailable"
+msgstr "수명 확인 불가"
+
+msgid "{health} · {wear} estimated wear"
+msgstr "{health} · 예상 마모도 {wear}"
+
+msgid "{cap} · {ratio} of design capacity"
+msgstr "{cap} · 설계 용량의 {ratio}"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Avg. freq."
+msgstr "평균 클럭"
+
+msgid "Fan"
+msgstr "팬"
+
+msgid "PL1 limit"
+msgstr "PL1 제한"
+
+msgid "Power mode"
+msgstr "전원 모드"
+
+msgid "Economy"
+msgstr "절전"
+
+msgid "Balanced"
+msgstr "균형"
+
+msgctxt "mode"
+msgid "Performance"
+msgstr "고성능"
+
+msgid "On battery"
+msgstr "배터리 사용 중"
+
+msgid "On AC"
+msgstr "전원 연결됨"
+
+msgid "Unknown power source"
+msgstr "전원 상태 확인 불가"
+
+msgid "{source} · applies the preset configured for this power source"
+msgstr "{source} · 현재 전원에 설정된 프리셋을 적용합니다"
+
+msgid "Could not detect power source"
+msgstr "전원 상태를 확인할 수 없습니다"
+
+msgid "{source} · {tier}: {details}"
+msgstr "{source} · {tier}: {details}"
+
+msgid "{source} · Custom: {details}"
+msgstr "{source} · 사용자 지정: {details}"
+
+msgid "Power profile unavailable"
+msgstr "전원 프로필 사용 불가"
+
+msgid "Turbo on"
+msgstr "터보 켜짐"
+
+msgid "Turbo off"
+msgstr "터보 꺼짐"
+
+msgid "Low-power"
+msgstr "저전력"
+
+msgid "Quiet"
+msgstr "조용함"
+
+msgid "Power profile (EC)"
+msgstr "전원 프로필 (EC)"
+
+msgid "Fan off"
+msgstr "팬 꺼짐"
+
+msgid "Profile unavailable"
+msgstr "프로필 사용 불가"
+
+msgid "Automatic power switching"
+msgstr "전원별 자동 전환"
+
+msgid "Switch on AC and battery changes"
+msgstr "전원 연결·해제 시 자동 전환"
+
+msgid "Disabled. Manual changes stay active."
+msgstr "비활성화됨. 수동 설정이 유지됩니다."
+
+msgid "{source} ({tier}) · switches at GNOME login and on power changes."
+msgstr "{source} ({tier}) · GNOME 로그인 및 전원 변경 시 자동 전환됩니다."
+
+msgid "Apply failed. Disable and enable to retry."
+msgstr "적용에 실패했습니다. 껐다가 다시 켜서 재시도하세요."
+
+msgid "Could not detect power source."
+msgstr "전원 상태를 확인할 수 없습니다."
+
+msgid "Invalid profile file."
+msgstr "프로필 파일이 올바르지 않습니다."
+
+msgid "Profile service unavailable."
+msgstr "프로필 서비스를 사용할 수 없습니다."
+
+msgid "Waiting for next reading…"
+msgstr "다음 상태 확인 대기 중…"
+
+msgid "Customize all 6 presets"
+msgstr "6개 프리셋 사용자 지정"
+
+msgid "Edit Economy, Balanced, and Performance for battery and AC"
+msgstr "배터리 및 전원 연결 시 절전·균형·고성능 편집"
+
+msgid "Customize presets"
+msgstr "프리셋 사용자 지정"
+
+msgid "Battery presets"
+msgstr "배터리 프리셋"
+
+msgid "AC presets"
+msgstr "전원 연결 프리셋"
+
+msgid "Restore defaults"
+msgstr "기본값 복원"
+
+msgid "Save presets"
+msgstr "프리셋 저장"
+
+msgid "Presets saved"
+msgstr "프리셋이 저장되었습니다"
+
+msgid "Advanced manual controls"
+msgstr "고급 수동 설정"
+
+msgid "Firmware (EC) profile, Turbo Boost, and CPU limits"
+msgstr "펌웨어(EC) 프로필, 터보 부스트 및 CPU 제한"
+
+msgid "Turbo Boost"
+msgstr "터보 부스트"
+
+msgid "Minimum performance (%)"
+msgstr "최소 성능 (%)"
+
+msgid "Maximum performance (%)"
+msgstr "최대 성능 (%)"
+
+msgid "Minimum cannot exceed maximum."
+msgstr "최소값은 최대값보다 클 수 없습니다."
+
+msgid "CPU controls unavailable"
+msgstr "CPU 제어 사용 불가"
+
+msgid "Restore previous"
+msgstr "이전 설정 복원"
+
+msgid "Turbo {state}, min {low}%, max {high}%"
+msgstr "터보 {state}, 최소 {low}%, 최대 {high}%"
+
+msgid "No previous adjustment in this session"
+msgstr "이 세션의 이전 설정이 없습니다"
+
+msgid "on"
+msgstr "켜짐"
+
+msgid "off"
+msgstr "꺼짐"
+
+msgid "Lighting"
+msgstr "조명"
+
+msgid "Keyboard backlight"
+msgstr "키보드 백라이트"
+
+msgctxt "keyboard"
+msgid "Off"
+msgstr "꺼짐"
+
+msgid "Low"
+msgstr "약하게"
+
+msgid "Medium"
+msgstr "보통"
+
+msgid "High"
+msgstr "밝게"
+
+msgid "Level {n}"
+msgstr "단계 {n}"
+
+msgid "Automatic lighting"
+msgstr "자동 조명"
+
+msgid "Turn off when idle"
+msgstr "유휴 시 끄기"
+
+msgid "Ambient light sensor"
+msgstr "조도 센서"
+
+msgid "Turns the backlight off in bright rooms and restores it in the dark."
+msgstr "밝은 환경에서는 백라이트를 끄고 어두우면 복원합니다."
+
+msgid "Ambient light"
+msgstr "주변 조도"
+
+msgid "Never"
+msgstr "사용 안 함"
+
+msgid "30 seconds"
+msgstr "30초"
+
+msgid "1 minute"
+msgstr "1분"
+
+msgid "3 minutes"
+msgstr "3분"
+
+msgid "5 minutes"
+msgstr "5분"
+
+msgid "10 minutes"
+msgstr "10분"
+
+msgid "{n} seconds"
+msgstr "{n}초"
+
+msgid "Could not read configuration."
+msgstr "설정을 읽을 수 없습니다."
+
+msgid "Device"
+msgstr "장치"
+
+msgid "Model"
+msgstr "모델"
+
+msgid "OS"
+msgstr "운영체제"
+
+msgid "Kernel"
+msgstr "커널"
+
+msgid "Galaxy Book options"
+msgstr "Galaxy Book 옵션"
+
+msgid "Power on when lid opens"
+msgstr "덮개 열면 전원 켜기"
+
+msgid "Block recording (microphone)"
+msgstr "녹음 차단 (마이크)"
+
+msgid "USB charging while powered off"
+msgstr "전원 꺼짐 시 USB 충전"
+
+msgid "Power optimizations"
+msgstr "전원 최적화"
+
+msgid "Thermal PL1 limit"
+msgstr "열 제한 PL1"
+
+msgid "NVMe runtime PM"
+msgstr "NVMe 런타임 PM"
+
+msgid "NMI watchdog"
+msgstr "NMI 워치독"
+
+msgid "{tier} ({source}) applied"
+msgstr "{tier} ({source}) 적용됨"
+
+msgid "Previous CPU settings restored"
+msgstr "이전 CPU 설정이 복원되었습니다"
+
+msgid "CPU settings applied"
+msgstr "CPU 설정이 적용되었습니다"
+
+msgid "Automatic lighting updated"
+msgstr "자동 조명이 업데이트되었습니다"
+
+msgid "Charge limit updated"
+msgstr "충전 제한이 업데이트되었습니다"
+
+msgid "Power profile updated"
+msgstr "전원 프로필이 업데이트되었습니다"
+
+msgid "Keyboard backlight updated"
+msgstr "키보드 백라이트가 업데이트되었습니다"
+
+msgid "{label}: updated"
+msgstr "{label}: 업데이트됨"
+
+msgid "Could not read saved profiles"
+msgstr "저장된 프로필을 읽을 수 없습니다"
+
+msgid "Could not save profiles"
+msgstr "프로필을 저장할 수 없습니다"
+
+msgid "Could not apply preset"
+msgstr "프리셋을 적용할 수 없습니다"
+
+msgid "Unknown error"
+msgstr "알 수 없는 오류"
+
+msgid "Could not save CPU history"
+msgstr "CPU 기록을 저장할 수 없습니다"
+
+msgid "Could not save lighting settings"
+msgstr "조명 설정을 저장할 수 없습니다"
+
+msgid "{cmd} not found"
+msgstr "{cmd}을(를) 찾을 수 없습니다"
+
+msgid "Timed out"
+msgstr "시간 초과"
+
+msgid "CPU settings changed"
+msgstr "CPU 설정이 변경되었습니다"
+
+msgid "Authorization not granted"
+msgstr "권한이 부여되지 않았습니다"
+
+msgid "Could not apply setting"
+msgstr "설정을 적용할 수 없습니다"
+
+msgid "Exit code: {code}"
+msgstr "종료 코드: {code}"

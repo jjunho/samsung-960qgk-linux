@@ -15,18 +15,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: shellcheck
+      - name: shellcheck and po syntax
         run: |
           timeout 120s sudo apt-get update
-          timeout 120s sudo apt-get install -y shellcheck
+          timeout 120s sudo apt-get install -y shellcheck gettext
           shellcheck -S warning install.sh uninstall.sh verify.sh \
             scripts/*.sh scripts/samsung-mode tests/*.sh \
             acpi/install.sh acpi/scripts/*.sh
+          for f in po/*.po; do msgfmt --check -o /dev/null "$f"; done
 
       - name: python syntax
         run: |
           python3 -m py_compile scripts/extract-dtt.py scripts/samsung-kbd-backlight \
-            gui/samsung-960qgk-set gui/samsung-960qgk-settings gui/galaxy_profiles.py \
+            gui/samsung-960qgk-set gui/samsung-960qgk-settings \
+            gui/galaxy_i18n.py gui/galaxy_profiles.py \
             acpi/scripts/patch_fst.py
 
       - name: thermal governor
@@ -36,6 +38,7 @@ jobs:
         run: |
           ./tests/gui-set-test.sh
           python3 tests/test_profiles.py -v
+          python3 tests/test_i18n.py -v
 
       - name: keyboard backlight automation
         run: ./tests/kbd-backlight-test.sh

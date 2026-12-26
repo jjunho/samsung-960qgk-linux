@@ -18,7 +18,7 @@ and reverse-engineering notes in `docs/` are reference material, not setup steps
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
 | `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, the keyboard backlight service, and legacy supervisor cleanup | working |
-| `gui/samsung-960qgk-settings` | GTK4/libadwaita window for battery readings, charge limits, energy profiles, manual CPU controls, keyboard lighting and system settings | working |
+| `gui/samsung-960qgk-settings` | Adaptive GTK4/libadwaita window (`en`, `pt`, `ko` via GNU gettext `.po` catalogs in `po/`) for battery readings, charge limits, 2×3 energy presets, manual CPU controls, keyboard lighting and system health | working |
 | `gui/galaxy_profiles.py` | Optional switching between saved AC and battery settings, with readback and rollback on failure | working |
 | `scripts/samsung-kbd-backlight` | keyboard backlight automation: idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
 | `acpi/` | optional, non-destructive ACPI DSDT + SSDT override fixing `FAN0._FST` (restores `fan1_input` RPM) and `IETM`/DPTF boot errors (`acpi/README.md`) | working |
@@ -154,10 +154,11 @@ journalctl -u samsung-thermal-guard -f
 
 ## Settings GUI
 
-The interface is in Brazilian Portuguese and adapts cleanly to any window size
-(switching between a header bar `ViewSwitcher` on wide windows and a bottom
-`ViewSwitcherBar` on narrow windows via `Adw.Breakpoint` + `Adw.Clamp`). Use
-the four tabs:
+The interface follows your system locale (`en`, `pt`, and `ko` via standard
+GNU gettext `.po` files in `po/`, with English as fallback) and adapts cleanly
+to any window size (switching between a header bar `ViewSwitcher` on wide
+windows and a bottom `ViewSwitcherBar` on narrow windows via `Adw.Breakpoint`
++ `Adw.Clamp`). Use the four tabs:
 
 - **Bateria**: choose a charge limit (80%, 85%, 90% or 100%). Check charge,
   status, cycle count, charging power or battery draw, and estimated runtime

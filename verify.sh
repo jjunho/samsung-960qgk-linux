@@ -89,7 +89,10 @@ for file in /usr/local/libexec/samsung-960qgk-set "$HOME/.local/bin/samsung-960q
 		rc=1
 	fi
 done
-for file in "$HOME/.local/bin/galaxy_profiles.py" \
+for file in "$HOME/.local/bin/galaxy_i18n.py" \
+	"$HOME/.local/bin/galaxy_profiles.py" \
+	"${XDG_DATA_HOME:-$HOME/.local/share}/locale/pt/LC_MESSAGES/samsung-960qgk-settings.mo" \
+	"${XDG_DATA_HOME:-$HOME/.local/share}/locale/ko/LC_MESSAGES/samsung-960qgk-settings.mo" \
 	"$HOME/.local/share/applications/samsung-960qgk-settings.desktop" \
 	"$HOME/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg"; do
 	if [ ! -r "$file" ]; then

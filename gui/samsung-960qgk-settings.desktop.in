@@ -1,12 +1,21 @@
 [Desktop Entry]
 Type=Application
 Name=Galaxy Book
-GenericName=Configurações do Galaxy Book
-Comment=Limite de carga da bateria, perfis de energia, luz do teclado e atributos do firmware (Samsung NT960QGK)
+GenericName=Galaxy Book Settings
+GenericName[pt]=Configurações do Galaxy Book
+GenericName[pt_BR]=Configurações do Galaxy Book
+GenericName[ko]=Galaxy Book 설정
+Comment=Battery charge limit, power profiles, keyboard backlight, and firmware controls (Samsung NT960QGK)
+Comment[pt]=Limite de carga da bateria, perfis de energia, luz do teclado e atributos do firmware (Samsung NT960QGK)
+Comment[pt_BR]=Limite de carga da bateria, perfis de energia, luz do teclado e atributos do firmware (Samsung NT960QGK)
+Comment[ko]=배터리 충전 제한, 전원 프로필, 키보드 백라이트 및 펌웨어 설정 (Samsung NT960QGK)
 Exec=@EXEC@
 Icon=@ICON@
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=samsung;galaxy;book;bateria;battery;proteção;teclado;desempenho;firmware;
+Keywords=samsung;galaxy;book;battery;power;keyboard;performance;firmware;
+Keywords[pt]=samsung;galaxy;book;bateria;proteção;teclado;desempenho;firmware;
+Keywords[pt_BR]=samsung;galaxy;book;bateria;proteção;teclado;desempenho;firmware;
+Keywords[ko]=samsung;galaxy;book;삼성;갤럭시북;배터리;전원;키보드;성능;펌웨어;
 StartupNotify=true
 StartupWMClass=org.jjunho.Samsung960qgkSettings

@@ -1,0 +1,434 @@
+# Translation template for Galaxy Book (samsung-960qgk-settings).
+# Copyright (C) 2026 samsung-960qgk-linux contributors
+# This file is distributed under the MIT license.
+msgid ""
+msgstr ""
+"Project-Id-Version: samsung-960qgk-settings\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Battery"
+msgstr ""
+
+msgid "Performance"
+msgstr ""
+
+msgid "Keyboard"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
+msgid "Unavailable"
+msgstr ""
+
+msgid "unavailable"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Working…"
+msgstr ""
+
+msgid "Retry"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Charge"
+msgstr ""
+
+msgid "Battery status"
+msgstr ""
+
+msgid "Charge limit"
+msgstr ""
+
+msgid "80% (maximum protection)"
+msgstr ""
+
+msgid "100% (no limit)"
+msgstr ""
+
+msgid "Capacity"
+msgstr ""
+
+msgid "Battery health"
+msgstr ""
+
+msgid "Design capacity"
+msgstr ""
+
+msgid "Current full capacity"
+msgstr ""
+
+msgid "charging"
+msgstr ""
+
+msgid "discharging"
+msgstr ""
+
+msgid "full"
+msgstr ""
+
+msgid "not charging"
+msgstr ""
+
+msgid "Battery draw"
+msgstr ""
+
+msgid "Charging power"
+msgstr ""
+
+msgid "Runtime unavailable"
+msgstr ""
+
+msgid "Estimated runtime: {duration}"
+msgstr ""
+
+msgid "less than 1 min"
+msgstr ""
+
+msgid "{hours} h {minutes:02d} min"
+msgstr ""
+
+msgid "{minutes} min"
+msgstr ""
+
+msgid "1 cycle"
+msgid_plural "{n} cycles"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Health unavailable"
+msgstr ""
+
+msgid "{health} · {wear} estimated wear"
+msgstr ""
+
+msgid "{cap} · {ratio} of design capacity"
+msgstr ""
+
+msgid "CPU"
+msgstr ""
+
+msgid "Avg. freq."
+msgstr ""
+
+msgid "Fan"
+msgstr ""
+
+msgid "PL1 limit"
+msgstr ""
+
+msgid "Power mode"
+msgstr ""
+
+msgid "Economy"
+msgstr ""
+
+msgid "Balanced"
+msgstr ""
+
+msgctxt "mode"
+msgid "Performance"
+msgstr ""
+
+msgid "On battery"
+msgstr ""
+
+msgid "On AC"
+msgstr ""
+
+msgid "Unknown power source"
+msgstr ""
+
+msgid "{source} · applies the preset configured for this power source"
+msgstr ""
+
+msgid "Could not detect power source"
+msgstr ""
+
+msgid "{source} · {tier}: {details}"
+msgstr ""
+
+msgid "{source} · Custom: {details}"
+msgstr ""
+
+msgid "Power profile unavailable"
+msgstr ""
+
+msgid "Turbo on"
+msgstr ""
+
+msgid "Turbo off"
+msgstr ""
+
+msgid "Low-power"
+msgstr ""
+
+msgid "Quiet"
+msgstr ""
+
+msgid "Power profile (EC)"
+msgstr ""
+
+msgid "Fan off"
+msgstr ""
+
+msgid "Profile unavailable"
+msgstr ""
+
+msgid "Automatic power switching"
+msgstr ""
+
+msgid "Switch on AC and battery changes"
+msgstr ""
+
+msgid "Disabled. Manual changes stay active."
+msgstr ""
+
+msgid "{source} ({tier}) · switches at GNOME login and on power changes."
+msgstr ""
+
+msgid "Apply failed. Disable and enable to retry."
+msgstr ""
+
+msgid "Could not detect power source."
+msgstr ""
+
+msgid "Invalid profile file."
+msgstr ""
+
+msgid "Profile service unavailable."
+msgstr ""
+
+msgid "Waiting for next reading…"
+msgstr ""
+
+msgid "Customize all 6 presets"
+msgstr ""
+
+msgid "Edit Economy, Balanced, and Performance for battery and AC"
+msgstr ""
+
+msgid "Customize presets"
+msgstr ""
+
+msgid "Battery presets"
+msgstr ""
+
+msgid "AC presets"
+msgstr ""
+
+msgid "Restore defaults"
+msgstr ""
+
+msgid "Save presets"
+msgstr ""
+
+msgid "Presets saved"
+msgstr ""
+
+msgid "Advanced manual controls"
+msgstr ""
+
+msgid "Firmware (EC) profile, Turbo Boost, and CPU limits"
+msgstr ""
+
+msgid "Turbo Boost"
+msgstr ""
+
+msgid "Minimum performance (%)"
+msgstr ""
+
+msgid "Maximum performance (%)"
+msgstr ""
+
+msgid "Minimum cannot exceed maximum."
+msgstr ""
+
+msgid "CPU controls unavailable"
+msgstr ""
+
+msgid "Restore previous"
+msgstr ""
+
+msgid "Turbo {state}, min {low}%, max {high}%"
+msgstr ""
+
+msgid "No previous adjustment in this session"
+msgstr ""
+
+msgid "on"
+msgstr ""
+
+msgid "off"
+msgstr ""
+
+msgid "Lighting"
+msgstr ""
+
+msgid "Keyboard backlight"
+msgstr ""
+
+msgctxt "keyboard"
+msgid "Off"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "Medium"
+msgstr ""
+
+msgid "High"
+msgstr ""
+
+msgid "Level {n}"
+msgstr ""
+
+msgid "Automatic lighting"
+msgstr ""
+
+msgid "Turn off when idle"
+msgstr ""
+
+msgid "Ambient light sensor"
+msgstr ""
+
+msgid "Turns the backlight off in bright rooms and restores it in the dark."
+msgstr ""
+
+msgid "Ambient light"
+msgstr ""
+
+msgid "Never"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "1 minute"
+msgstr ""
+
+msgid "3 minutes"
+msgstr ""
+
+msgid "5 minutes"
+msgstr ""
+
+msgid "10 minutes"
+msgstr ""
+
+msgid "{n} seconds"
+msgstr ""
+
+msgid "Could not read configuration."
+msgstr ""
+
+msgid "Device"
+msgstr ""
+
+msgid "Model"
+msgstr ""
+
+msgid "OS"
+msgstr ""
+
+msgid "Kernel"
+msgstr ""
+
+msgid "Galaxy Book options"
+msgstr ""
+
+msgid "Power on when lid opens"
+msgstr ""
+
+msgid "Block recording (microphone)"
+msgstr ""
+
+msgid "USB charging while powered off"
+msgstr ""
+
+msgid "Power optimizations"
+msgstr ""
+
+msgid "Thermal PL1 limit"
+msgstr ""
+
+msgid "NVMe runtime PM"
+msgstr ""
+
+msgid "NMI watchdog"
+msgstr ""
+
+msgid "{tier} ({source}) applied"
+msgstr ""
+
+msgid "Previous CPU settings restored"
+msgstr ""
+
+msgid "CPU settings applied"
+msgstr ""
+
+msgid "Automatic lighting updated"
+msgstr ""
+
+msgid "Charge limit updated"
+msgstr ""
+
+msgid "Power profile updated"
+msgstr ""
+
+msgid "Keyboard backlight updated"
+msgstr ""
+
+msgid "{label}: updated"
+msgstr ""
+
+msgid "Could not read saved profiles"
+msgstr ""
+
+msgid "Could not save profiles"
+msgstr ""
+
+msgid "Could not apply preset"
+msgstr ""
+
+msgid "Unknown error"
+msgstr ""
+
+msgid "Could not save CPU history"
+msgstr ""
+
+msgid "Could not save lighting settings"
+msgstr ""
+
+msgid "{cmd} not found"
+msgstr ""
+
+msgid "Timed out"
+msgstr ""
+
+msgid "CPU settings changed"
+msgstr ""
+
+msgid "Authorization not granted"
+msgstr ""
+
+msgid "Could not apply setting"
+msgstr ""
+
+msgid "Exit code: {code}"
+msgstr ""

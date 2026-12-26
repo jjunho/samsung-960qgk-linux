@@ -16,6 +16,7 @@ import subprocess
 import threading
 
 import gi
+import galaxy_i18n as i18n
 import galaxy_profiles as profiles
 
 gi.require_version("Adw", "1")
@@ -25,6 +26,9 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 APP_ID = "org.jjunho.Samsung960qgkSettings"
 SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
+
+TR = i18n.Translator()
+_ = TR
 
 SEMANTIC_CLASSES = ("success", "accent", "warning", "error")
 TIER_CLASSES = ("tier-economy", "tier-balanced", "tier-performance")
@@ -90,6 +94,7 @@ def set_style_class(widget, group, active):
     if active:
         widget.add_css_class(active)
 
+
 BATTERY_DIR = "class/power_supply/BAT1"
 BATTERY_LIMIT = f"{BATTERY_DIR}/charge_control_end_threshold"
 PROFILE = "firmware/acpi/platform_profile"
@@ -99,35 +104,46 @@ CPU = "devices/system/cpu"
 CPU_UNDO = os.path.join(GLib.get_user_runtime_dir(), "samsung-960qgk-cpu.undo")
 
 LIMITS = [
-    (80, "80% (proteção máxima)"),
+    (80, _("80% (maximum protection)")),
     (85, "85%"),
     (90, "90%"),
-    (100, "100% (sem limite)"),
+    (100, _("100% (no limit)")),
 ]
 # (sysfs profile, label, power-profiles-daemon profile or None to write sysfs)
 PROFILES = [
-    ("low-power", "Econômico", "power-saver"),
-    ("quiet", "Silencioso", None),
-    ("balanced", "Equilibrado", "balanced"),
-    ("performance", "Desempenho", "performance"),
+    ("low-power", _("Low-power"), "power-saver"),
+    ("quiet", _("Quiet"), None),
+    ("balanced", _("Balanced"), "balanced"),
+    ("performance", TR.pgettext("mode", "Performance"), "performance"),
 ]
 PROFILE_LABELS = {mode: label for mode, label, _ in PROFILES}
 PROFILE_CEILINGS = {"low-power": 15, "quiet": 25, "balanced": 28, "performance": 34}
-SOURCE_LABELS = {"battery": "Na bateria", "ac": "Na tomada"}
-KBD_LEVELS = ["Desligada", "Baixa", "Média", "Alta"]
+TIER_LABELS = {
+    "economy": _("Economy"),
+    "balanced": _("Balanced"),
+    "performance": TR.pgettext("mode", "Performance"),
+}
+SOURCE_LABELS = {"battery": _("On battery"), "ac": _("On AC")}
+KBD_LEVELS = [TR.pgettext("keyboard", "Off"), _("Low"), _("Medium"), _("High")]
 KBD_CONFIG = Path.home() / ".config/samsung-960qgk/kbd-backlight.conf"
-IDLE_TIMES = {0: "Nunca", 30: "30 segundos", 60: "1 minuto", 180: "3 minutos",
-              300: "5 minutos", 600: "10 minutos"}
+IDLE_TIMES = {
+    0: _("Never"),
+    30: _("30 seconds"),
+    60: _("1 minute"),
+    180: _("3 minutes"),
+    300: _("5 minutes"),
+    600: _("10 minutes"),
+}
 FIRMWARE = [
-    ("power_on_lid_open", "Ligar ao abrir a tampa"),
-    ("block_recording", "Bloquear gravação (microfone)"),
-    ("usb_charging", "Carregar por USB com o computador desligado"),
+    ("power_on_lid_open", _("Power on when lid opens")),
+    ("block_recording", _("Block recording (microphone)")),
+    ("usb_charging", _("USB charging while powered off")),
 ]
 BATTERY_STATUS = {
-    "Charging": "carregando",
-    "Discharging": "descarregando",
-    "Full": "cheia",
-    "Not charging": "não carregando",
+    "Charging": _("charging"),
+    "Discharging": _("discharging"),
+    "Full": _("full"),
+    "Not charging": _("not charging"),
 }
 
 
@@ -164,12 +180,12 @@ def battery_reading(status, samples):
         return "", "", ""
 
     voltage = read_int(f"{BATTERY_DIR}/voltage_now")
-    label = "Consumo na bateria" if discharging else "Potência de carga"
+    label = _("Battery draw") if discharging else _("Charging power")
     if current and voltage and voltage > 0:
         watts = current * voltage / 1_000_000_000_000
-        power = f"{watts:.1f} W".replace(".", ",")
+        power = f"{TR.fmt_decimal(watts)} W"
     else:
-        power = "Indisponível"
+        power = _("Unavailable")
     if not discharging:
         return label, power, ""
 
@@ -177,14 +193,11 @@ def battery_reading(status, samples):
         samples.append(current)
     charge = read_int(f"{BATTERY_DIR}/charge_now")
     if not samples or charge is None or charge < 0:
-        return label, power, "Autonomia indisponível"
+        return label, power, _("Runtime unavailable")
     # µAh / average µA gives hours, independently of voltage.
     minutes = round(60 * charge * len(samples) / sum(samples))
-    hours, rest = divmod(minutes, 60)
-    duration = f"{hours} h {rest:02d} min" if hours else f"{rest} min"
-    if minutes == 0 and charge:
-        duration = "menos de 1 min"
-    return label, power, f"Autonomia estimada: {duration}"
+    duration = TR.fmt_duration(minutes) if (minutes > 0 or charge) else TR.fmt_duration(0)
+    return label, power, _("Estimated runtime: {duration}", duration=duration)
 
 
 def battery_health():
@@ -193,13 +206,10 @@ def battery_health():
 
     def capacity_text(value):
         if value is None or value <= 0:
-            return "Indisponível"
-        return f"{value / 1000:,.0f} mAh".replace(",", ".")
+            return _("Unavailable")
+        return f"{TR.fmt_int(round(value / 1000))} mAh"
 
-    def percent(value):
-        return f"{value:.1f}".removesuffix(".0").replace(".", ",") + "%"
-
-    summary = "Saúde indisponível"
+    summary = _("Health unavailable")
     maximum = capacity_text(full)
     health_pct = None
     if design and design > 0 and full and full > 0:
@@ -207,9 +217,17 @@ def battery_health():
         ratio = full * 100 / design
         health = min(100, round(ratio, 1))
         health_pct = health
-        summary = f"{percent(health)} · {percent(100 - health)} de desgaste estimado"
+        summary = _(
+            "{health} · {wear} estimated wear",
+            health=TR.fmt_percent(health),
+            wear=TR.fmt_percent(100 - health),
+        )
         if full > design:
-            maximum += f" · {percent(ratio)} da capacidade nominal"
+            maximum = _(
+                "{cap} · {ratio} of design capacity",
+                cap=maximum,
+                ratio=TR.fmt_percent(ratio),
+            )
     return summary, capacity_text(design), maximum, health_pct
 
 
@@ -296,7 +314,7 @@ def describe_preset(preset):
     mode = PROFILE_LABELS.get(preset["mode"], preset["mode"])
     ceiling = PROFILE_CEILINGS.get(preset["mode"])
     mode_part = f"{mode} ({ceiling} W)" if ceiling else mode
-    turbo = "Turbo ligado" if preset["turbo"] else "Turbo desligado"
+    turbo = _("Turbo on") if preset["turbo"] else _("Turbo off")
     return f"{mode_part} · {turbo} · {preset['min']}–{preset['max']}%"
 
 
@@ -305,19 +323,19 @@ def profile_options():
 
 
 def tier_options():
-    return Gtk.StringList.new([profiles.TIER_LABELS[t] for t in profiles.TIERS])
+    return Gtk.StringList.new([TIER_LABELS[t] for t in profiles.TIERS])
 
 
 def profile_selector():
-    row = Adw.ComboRow(title="Perfil de energia (EC)")
+    row = Adw.ComboRow(title=_("Power profile (EC)"))
     row.set_model(profile_options())
 
     def describe_mode(selector, *_args):
         index = selector.get_selected()
         if index == Gtk.INVALID_LIST_POSITION:
-            selector.set_subtitle("Perfil indisponível")
+            selector.set_subtitle(_("Profile unavailable"))
         else:
-            selector.set_subtitle("Ventoinha desligada" if PROFILES[index][0] == "low-power" else "")
+            selector.set_subtitle(_("Fan off") if PROFILES[index][0] == "low-power" else "")
 
     row.connect("notify::selected", describe_mode)
     describe_mode(row)
@@ -400,11 +418,11 @@ class ProfileEditor(Adw.ExpanderRow):
         super().__init__(title=title)
         self._syncing = False
         self.mode = profile_selector()
-        self.turbo = Adw.SwitchRow(title="Turbo Boost")
+        self.turbo = Adw.SwitchRow(title=_("Turbo Boost"))
         self.low = Adw.SpinRow.new_with_range(0, 100, 1)
         self.high = Adw.SpinRow.new_with_range(0, 100, 1)
-        self.low.set_title("Desempenho mínimo (%)")
-        self.high.set_title("Desempenho máximo (%)")
+        self.low.set_title(_("Minimum performance (%)"))
+        self.high.set_title(_("Maximum performance (%)"))
         self.load(preset)
         for row, prop in ((self.mode, "selected"), (self.turbo, "active"),
                           (self.low, "value"), (self.high, "value")):
@@ -433,7 +451,7 @@ class ProfileEditor(Adw.ExpanderRow):
         low, high = int(self.low.get_value()), int(self.high.get_value())
         data = {"mode": mode, "turbo": turbo, "min": low, "max": high}
         if low > high:
-            self.set_subtitle("O mínimo não pode superar o máximo.")
+            self.set_subtitle(_("Minimum cannot exceed maximum."))
         else:
             self.set_subtitle(describe_preset(data))
         return data
@@ -459,7 +477,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._config = profiles.load_config()
         except (ValueError, OSError) as exc:
             self._config = profiles.default_config()
-            self._initial_error = ("Não foi possível ler os perfis salvos", str(exc))
+            self._initial_error = (_("Could not read saved profiles"), str(exc))
         else:
             self._initial_error = None
 
@@ -469,7 +487,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.nav = Adw.NavigationView()
         self.toast.set_child(self.nav)
 
-        # Main tabbed page inside NavigationView
         toolbar = Adw.ToolbarView()
         self.header = Adw.HeaderBar()
         self.tabs = Adw.ViewStack()
@@ -525,49 +542,47 @@ class SettingsWindow(Adw.ApplicationWindow):
         return box
 
     def _build_battery(self):
-        page = self._tab("battery", "Bateria", "battery-symbolic")
-        battery = Adw.PreferencesGroup(title="Carga")
+        page = self._tab("battery", _("Battery"), "battery-symbolic")
+        battery = Adw.PreferencesGroup(title=_("Charge"))
         page.append(battery)
-        self.battery_row = Adw.ActionRow(title="Estado da bateria")
+        self.battery_row = Adw.ActionRow(title=_("Battery status"))
         self.charge = Gtk.ProgressBar(valign=Gtk.Align.CENTER, width_request=110)
         self.battery_row.add_suffix(self.charge)
         battery.add(self.battery_row)
         self._discharge_samples = deque(maxlen=15)
         self.power_row, self.power_value = reading_row("")
         battery.add(self.power_row)
-        self.limit_row = Adw.ComboRow(title="Limite de carga")
+        self.limit_row = Adw.ComboRow(title=_("Charge limit"))
         self.limit_row.connect("notify::selected", self._on_limit_changed)
         battery.add(self.limit_row)
 
-        health = Adw.PreferencesGroup(title="Capacidade")
+        health = Adw.PreferencesGroup(title=_("Capacity"))
         page.append(health)
-        self.health_row = Adw.ActionRow(title="Saúde da bateria")
+        self.health_row = Adw.ActionRow(title=_("Battery health"))
         self.health_badge = Gtk.Label(valign=Gtk.Align.CENTER)
         self.health_badge.add_css_class("numeric")
         self.health_badge.add_css_class("heading")
         self.health_row.add_suffix(self.health_badge)
-        self.design_row = Adw.ActionRow(title="Capacidade de fábrica")
-        self.full_row = Adw.ActionRow(title="Capacidade máxima atual")
+        self.design_row = Adw.ActionRow(title=_("Design capacity"))
+        self.full_row = Adw.ActionRow(title=_("Current full capacity"))
         health.add(self.health_row)
         health.add(self.design_row)
         health.add(self.full_row)
 
     def _build_performance(self):
-        page = self._tab("performance", "Desempenho", "power-profile-performance-symbolic")
+        page = self._tab("performance", _("Performance"), "power-profile-performance-symbolic")
 
-        # Adaptive telemetry grid: 4 columns wide, 2x2 narrow
         self.sensor_grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         self._sensor_cards = []
-        for title, attr in (("CPU", "temperature"), ("Freq. média", "frequency"),
-                            ("Ventoinha", "fan"), ("Limite PL1", "pl1_label")):
+        for title, attr in ((_("CPU"), "temperature"), (_("Avg. freq."), "frequency"),
+                            (_("Fan"), "fan"), (_("PL1 limit"), "pl1_label")):
             card, value = make_sensor_card(title)
             setattr(self, attr, value)
             self._sensor_cards.append(card)
         self._layout_sensors(columns=4)
         page.append(self.sensor_grid)
 
-        # Primary intent-first control: 1-click presets for the active power source
-        self.mode_group = Adw.PreferencesGroup(title="Modo de energia")
+        self.mode_group = Adw.PreferencesGroup(title=_("Power mode"))
         self.source_pill = Gtk.Label(valign=Gtk.Align.CENTER)
         self.source_pill.add_css_class("source-pill")
         self.source_pill.add_css_class("caption")
@@ -577,7 +592,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.tier_toggle = Adw.ToggleGroup(homogeneous=True)
         self.tier_toggle.add_css_class("round")
         for tier in profiles.TIERS:
-            toggle = Adw.Toggle(name=tier, label=profiles.TIER_LABELS[tier])
+            toggle = Adw.Toggle(name=tier, label=TIER_LABELS[tier])
             self.tier_toggle.add(toggle)
         self.tier_toggle.connect("notify::active-name", self._on_tier_selected)
 
@@ -593,10 +608,9 @@ class SettingsWindow(Adw.ApplicationWindow):
         mode_card.append(toggle_box)
         self.mode_group.add(mode_card)
 
-        # Automatic AC / Battery switching
-        auto_group = Adw.PreferencesGroup(title="Troca automática por alimentação")
+        auto_group = Adw.PreferencesGroup(title=_("Automatic power switching"))
         page.append(auto_group)
-        self.automatic = Adw.SwitchRow(title="Alternar ao trocar entre tomada e bateria",
+        self.automatic = Adw.SwitchRow(title=_("Switch on AC and battery changes"),
                                        active=self._config["enabled"])
         self.automatic.connect("notify::active", self._on_toggle_automatic)
         auto_group.add(self.automatic)
@@ -611,8 +625,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.auto_rows[source] = row
 
         customize_row = Adw.ActionRow(
-            title="Personalizar os 6 presets",
-            subtitle="Editar Economia, Equilibrado e Desempenho para bateria e tomada",
+            title=_("Customize all 6 presets"),
+            subtitle=_("Edit Economy, Balanced, and Performance for battery and AC"),
             activatable=True,
         )
         customize_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
@@ -620,12 +634,11 @@ class SettingsWindow(Adw.ApplicationWindow):
         auto_group.add(customize_row)
         self.customize_row = customize_row
 
-        # Collapsible fine manual control for power users
         advanced_group = Adw.PreferencesGroup()
         page.append(advanced_group)
         self.manual_expander = Adw.ExpanderRow(
-            title="Ajuste manual avançado",
-            subtitle="Perfil do firmware (EC), Turbo Boost e limites da CPU",
+            title=_("Advanced manual controls"),
+            subtitle=_("Firmware (EC) profile, Turbo Boost, and CPU limits"),
         )
         advanced_group.add(self.manual_expander)
 
@@ -636,21 +649,21 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._cpu_current = None
         self._cpu_undo = read_cpu_undo()
         self._monitor_id = None
-        self.turbo = Adw.SwitchRow(title="Turbo Boost")
+        self.turbo = Adw.SwitchRow(title=_("Turbo Boost"))
         self.turbo.connect("notify::active", self._cpu_edited)
         self.manual_expander.add_row(self.turbo)
         self.cpu_min = Adw.SpinRow.new_with_range(0, 100, 1)
         self.cpu_max = Adw.SpinRow.new_with_range(0, 100, 1)
-        for row, title in ((self.cpu_min, "Desempenho mínimo (%)"),
-                           (self.cpu_max, "Desempenho máximo (%)")):
+        for row, title in ((self.cpu_min, _("Minimum performance (%)")),
+                           (self.cpu_max, _("Maximum performance (%)"))):
             row.set_title(title)
             row.connect("notify::value", self._cpu_edited)
             self.manual_expander.add_row(row)
 
         actions_row = Adw.ActionRow()
         actions = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
-        self.restore_cpu = Gtk.Button(label="Restaurar anterior")
-        self.apply_cpu = Gtk.Button(label="Aplicar")
+        self.restore_cpu = Gtk.Button(label=_("Restore previous"))
+        self.apply_cpu = Gtk.Button(label=_("Apply"))
         self.apply_cpu.add_css_class("suggested-action")
         self.restore_cpu.connect("clicked", self._submit_cpu, True)
         self.apply_cpu.connect("clicked", self._submit_cpu, False)
@@ -685,12 +698,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.source_toggle.connect("notify::active-name", self._on_editor_source_changed)
         box.append(self.source_toggle)
 
-        self.presets_group = Adw.PreferencesGroup(title="Presets na bateria")
+        self.presets_group = Adw.PreferencesGroup(title=_("Battery presets"))
         box.append(self.presets_group)
         self.preset_editors = {}
         for tier in profiles.TIERS:
             editor = ProfileEditor(
-                profiles.TIER_LABELS[tier],
+                TIER_LABELS[tier],
                 self._draft_presets[self._editing_source][tier],
                 self._presets_edited,
             )
@@ -699,9 +712,9 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.presets_group.add(editor)
 
         buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
-        self.reset_presets = Gtk.Button(label="Restaurar padrões")
+        self.reset_presets = Gtk.Button(label=_("Restore defaults"))
         self.reset_presets.connect("clicked", self._reset_presets)
-        self.save_presets = Gtk.Button(label="Salvar presets")
+        self.save_presets = Gtk.Button(label=_("Save presets"))
         self.save_presets.add_css_class("suggested-action")
         self.save_presets.connect("clicked", self._save_presets)
         buttons.append(self.reset_presets)
@@ -709,7 +722,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         box.append(buttons)
 
         self.presets_page = Adw.NavigationPage(
-            child=toolbar, title="Personalizar presets", tag="presets"
+            child=toolbar, title=_("Customize presets"), tag="presets"
         )
 
     def _open_presets_page(self, *_args):
@@ -728,7 +741,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                     other.set_expanded(False)
 
     def _load_editor_source(self, source):
-        title = "Presets na bateria" if source == "battery" else "Presets na tomada"
+        title = _("Battery presets") if source == "battery" else _("AC presets")
         self.presets_group.set_title(title)
         for tier, editor in self.preset_editors.items():
             editor.load(self._draft_presets[source][tier])
@@ -768,27 +781,29 @@ class SettingsWindow(Adw.ApplicationWindow):
         new_config = {**self._config, "presets": deepcopy(self._draft_presets)}
         if self._store_config(new_config):
             self._presets_edited()
-            self.toast.add_toast(Adw.Toast.new("Presets salvos"))
+            self.toast.add_toast(Adw.Toast.new(_("Presets saved")))
 
     def _build_keyboard(self):
-        page = self._tab("keyboard", "Teclado", "input-keyboard-symbolic")
-        keyboard = Adw.PreferencesGroup(title="Iluminação")
+        page = self._tab("keyboard", _("Keyboard"), "input-keyboard-symbolic")
+        keyboard = Adw.PreferencesGroup(title=_("Lighting"))
         page.append(keyboard)
-        self.kbd_row = Adw.ComboRow(title="Luz do teclado")
+        self.kbd_row = Adw.ComboRow(title=_("Keyboard backlight"))
         self.kbd_row.set_model(Gtk.StringList.new(KBD_LEVELS))
         self.kbd_row.connect("notify::selected", self._on_kbd_changed)
         keyboard.add(self.kbd_row)
 
-        auto = Adw.PreferencesGroup(title="Iluminação automática")
+        auto = Adw.PreferencesGroup(title=_("Automatic lighting"))
         page.append(auto)
-        self.idle = Adw.ComboRow(title="Apagar por inatividade")
-        self.als = Adw.SwitchRow(title="Sensor de luz",
-                                 subtitle="Apaga o teclado em ambientes claros e restaura o brilho no escuro.")
+        self.idle = Adw.ComboRow(title=_("Turn off when idle"))
+        self.als = Adw.SwitchRow(
+            title=_("Ambient light sensor"),
+            subtitle=_("Turns the backlight off in bright rooms and restores it in the dark."),
+        )
         auto.add(self.idle)
         auto.add(self.als)
-        light, self.lux = reading_row("Luz ambiente")
+        light, self.lux = reading_row(_("Ambient light"))
         auto.add(light)
-        self.apply_keyboard = Gtk.Button(label="Aplicar", halign=Gtk.Align.END, sensitive=False)
+        self.apply_keyboard = Gtk.Button(label=_("Apply"), halign=Gtk.Align.END, sensitive=False)
         self.apply_keyboard.add_css_class("suggested-action")
         self.apply_keyboard.connect("clicked", self._save_keyboard)
         self.idle.connect("notify::selected", self._keyboard_edited)
@@ -800,17 +815,17 @@ class SettingsWindow(Adw.ApplicationWindow):
                                    if read(f"{path}/name") == "als"), None)
 
     def _build_system(self):
-        page = self._tab("system", "Sistema", "preferences-system-symbolic")
-        device = Adw.PreferencesGroup(title="Dispositivo")
+        page = self._tab("system", _("System"), "preferences-system-symbolic")
+        device = Adw.PreferencesGroup(title=_("Device"))
         page.append(device)
-        for label, value in (("Modelo", read("class/dmi/id/board_name") or read("class/dmi/id/product_name")),
-                             ("Sistema", GLib.get_os_info("PRETTY_NAME")),
-                             ("Kernel", os.uname().release)):
+        for label, value in ((_("Model"), read("class/dmi/id/board_name") or read("class/dmi/id/product_name")),
+                             (_("OS"), GLib.get_os_info("PRETTY_NAME")),
+                             (_("Kernel"), os.uname().release)):
             row, text = reading_row(label)
-            text.set_label(value or "Indisponível")
+            text.set_label(value or _("Unavailable"))
             device.add(row)
 
-        firmware = Adw.PreferencesGroup(title="Opções do Galaxy Book")
+        firmware = Adw.PreferencesGroup(title=_("Galaxy Book options"))
         page.append(firmware)
         self.switches = {}
         for name, label in FIRMWARE:
@@ -819,13 +834,13 @@ class SettingsWindow(Adw.ApplicationWindow):
             firmware.add(row)
             self.switches[name] = row
 
-        health = Adw.PreferencesGroup(title="Otimizações de energia")
+        health = Adw.PreferencesGroup(title=_("Power optimizations"))
         page.append(health)
-        row_pl1, self.sys_pl1 = reading_row("Limite térmico PL1")
+        row_pl1, self.sys_pl1 = reading_row(_("Thermal PL1 limit"))
         health.add(row_pl1)
-        row_nvme, self.sys_nvme = reading_row("NVMe runtime PM")
+        row_nvme, self.sys_nvme = reading_row(_("NVMe runtime PM"))
         health.add(row_nvme)
-        row_nmi, self.sys_nmi = reading_row("NMI watchdog")
+        row_nmi, self.sys_nmi = reading_row(_("NMI watchdog"))
         health.add(row_nmi)
 
     def _on_active(self, *_args):
@@ -864,8 +879,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.health_badge.set_label("")
             set_style_class(self.health_badge, SEMANTIC_CLASSES, None)
         else:
-            label = f"{health_pct:.1f}".removesuffix(".0").replace(".", ",") + "%"
-            self.health_badge.set_label(label)
+            self.health_badge.set_label(TR.fmt_percent(health_pct))
             cls = "success" if health_pct >= 85 else ("warning" if health_pct >= 70 else "error")
             set_style_class(self.health_badge, SEMANTIC_CLASSES, cls)
 
@@ -890,8 +904,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             parts.append(BATTERY_STATUS.get(status, status))
         cycles = read_int(f"{BATTERY_DIR}/cycle_count")
         if cycles is not None and cycles > 0:
-            parts.append("1 ciclo" if cycles == 1 else f"{cycles} ciclos")
-        self.battery_row.set_subtitle(" · ".join(parts) or "indisponível")
+            parts.append(TR.ngettext("1 cycle", "{n} cycles", cycles))
+        self.battery_row.set_subtitle(" · ".join(parts) or _("unavailable"))
         title, power, estimate = battery_reading(status, self._discharge_samples)
         self.power_row.set_title(title)
         self.power_value.set_label(power)
@@ -905,7 +919,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         if profile not in values:
             if self.profile_row.get_model() is not None:
                 self.profile_row.set_model(None)
-            self.profile_row.set_subtitle("Perfil indisponível")
+            self.profile_row.set_subtitle(_("Profile unavailable"))
             return
         if self.profile_row.get_model() is None:
             self.profile_row.set_model(profile_options())
@@ -916,7 +930,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _refresh_performance_summary(self):
         source = profiles.power_source()
         self._current_source = source
-        source_label = SOURCE_LABELS.get(source, "Alimentação desconhecida")
+        source_label = SOURCE_LABELS.get(source, _("Unknown power source"))
         self.source_pill.set_label(source_label)
         self.source_pill.set_visible(source in SOURCE_LABELS)
         set_style_class(
@@ -925,8 +939,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             "source-ac" if source == "ac" else ("source-battery" if source == "battery" else None),
         )
         self.mode_group.set_description(
-            f"{source_label} · aplica o preset configurado para esta alimentação"
-            if source else "Não foi possível identificar a alimentação"
+            _("{source} · applies the preset configured for this power source", source=source_label)
+            if source else _("Could not detect power source")
         )
         mode = read(PROFILE)
         cpu = read_cpu_settings()
@@ -938,20 +952,25 @@ class SettingsWindow(Adw.ApplicationWindow):
                 self.tier_toggle.set_active_name(tier)
             preset = profiles.preset_for(self._config, source, tier)
             self.active_summary.set_label(
-                f"{source_label} · {profiles.TIER_LABELS[tier]}: {describe_preset(preset)}"
+                _(
+                    "{source} · {tier}: {details}",
+                    source=source_label,
+                    tier=TIER_LABELS[tier],
+                    details=describe_preset(preset),
+                )
             )
         else:
             if self.tier_toggle.get_active_name() is not None:
                 self.tier_toggle.set_active_name(None)
             if mode and cpu is not None:
                 live = {"mode": mode, "turbo": cpu[0] == 0, "min": cpu[1], "max": cpu[2]}
-                self.active_summary.set_label(f"{source_label} · Personalizado: {describe_preset(live)}")
-            elif mode:
                 self.active_summary.set_label(
-                    f"{source_label} · {PROFILE_LABELS.get(mode, mode)}"
+                    _("{source} · Custom: {details}", source=source_label, details=describe_preset(live))
                 )
+            elif mode:
+                self.active_summary.set_label(f"{source_label} · {PROFILE_LABELS.get(mode, mode)}")
             else:
-                self.active_summary.set_label("Perfil de energia indisponível")
+                self.active_summary.set_label(_("Power profile unavailable"))
 
         for src, row in self.auto_rows.items():
             tier_name = self._config["auto"][src]
@@ -969,7 +988,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         if not tier or source not in profiles.SOURCES:
             return
         preset = profiles.preset_for(self._config, source, tier)
-        self._apply_preset(preset, f"{profiles.TIER_LABELS[tier]} ({SOURCE_LABELS[source].lower()}) aplicado")
+        self._apply_preset(
+            preset,
+            _("{tier} ({source}) applied", tier=TIER_LABELS[tier], source=SOURCE_LABELS[source]),
+        )
 
     def _apply_preset(self, preset, ok_message):
         self._preset_busy = True
@@ -990,7 +1012,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
         else:
-            self._show_error("Não foi possível aplicar o preset", error or "Falha desconhecida")
+            self._show_error(_("Could not apply preset"), error or _("Unknown error"))
         self.refresh()
         return False
 
@@ -1000,18 +1022,20 @@ class SettingsWindow(Adw.ApplicationWindow):
         except OSError:
             status = "stopped"
         if not self._config["enabled"]:
-            message = "Desativada. Os ajustes escolhidos manualmente são mantidos."
+            message = _("Disabled. Manual changes stay active.")
         elif status in ("ac", "battery"):
-            source = SOURCE_LABELS[status]
-            tier = profiles.TIER_LABELS[self._config["auto"][status]]
-            message = f"{source} ({tier}) · troca ao entrar no GNOME e ao mudar de alimentação."
+            message = _(
+                "{source} ({tier}) · switches at GNOME login and on power changes.",
+                source=SOURCE_LABELS[status],
+                tier=TIER_LABELS[self._config["auto"][status]],
+            )
         else:
             message = {
-                "error": "Falha ao aplicar. Desative e ative para tentar novamente.",
-                "unknown": "Não foi possível identificar a alimentação.",
-                "invalid": "Arquivo de perfis inválido.",
-                "stopped": "Serviço de perfis indisponível.",
-            }.get(status, "Aguardando a próxima leitura…")
+                "error": _("Apply failed. Disable and enable to retry."),
+                "unknown": _("Could not detect power source."),
+                "invalid": _("Invalid profile file."),
+                "stopped": _("Profile service unavailable."),
+            }.get(status, _("Waiting for next reading…"))
         self.automatic.set_subtitle(message)
         if status != self._profile_status:
             self._profile_status = status
@@ -1023,7 +1047,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             profiles.CONFIG.parent.mkdir(parents=True, exist_ok=True)
             GLib.file_set_contents(str(profiles.CONFIG), json.dumps(config).encode("ascii"))
         except (OSError, GLib.Error) as exc:
-            self._show_error("Não foi possível salvar os perfis", str(exc))
+            self._show_error(_("Could not save profiles"), str(exc))
             return False
         self._config = config
         self._loading = True
@@ -1079,35 +1103,35 @@ class SettingsWindow(Adw.ApplicationWindow):
         temp = read_cpu_temp()
         mhz = read_cpu_mhz()
         pl1 = read_pl1_watts()
-        self.temperature.set_label(f"{temp} °C" if temp is not None else "Indisponível")
+        self.temperature.set_label(f"{temp} °C" if temp is not None else _("Unavailable"))
         temp_cls = None if temp is None or temp < 75 else ("error" if temp >= 90 else "warning")
         set_style_class(self.temperature, SEMANTIC_CLASSES, temp_cls)
-        self.frequency.set_label(f"{mhz:,} MHz".replace(",", ".") if mhz is not None else "Indisponível")
-        self.fan.set_label(f"{rpm:,} RPM".replace(",", ".") if rpm is not None else "Indisponível")
+        self.frequency.set_label(f"{TR.fmt_int(mhz)} MHz" if mhz is not None else _("Unavailable"))
+        self.fan.set_label(f"{TR.fmt_int(rpm)} RPM" if rpm is not None else _("Unavailable"))
         fan_cls = "success" if rpm == 0 else ("warning" if rpm is not None and rpm >= 4400 else None)
         set_style_class(self.fan, SEMANTIC_CLASSES, fan_cls)
-        self.pl1_label.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
+        self.pl1_label.set_label(f"{pl1} W" if pl1 is not None else _("Unavailable"))
         pl1_cls = None if pl1 is None else ("success" if pl1 <= 15 else ("warning" if pl1 >= 29 else "accent"))
         set_style_class(self.pl1_label, SEMANTIC_CLASSES, pl1_cls)
         return GLib.SOURCE_CONTINUE
 
     def _refresh_system_health(self):
         pl1 = read_pl1_watts()
-        self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else "Indisponível")
+        self.sys_pl1.set_label(f"{pl1} W" if pl1 is not None else _("Unavailable"))
         set_style_class(self.sys_pl1, SEMANTIC_CLASSES, "accent" if pl1 is not None else None)
         nvme = read_nvme_pm()
-        self.sys_nvme.set_label(nvme if nvme is not None else "Indisponível")
+        self.sys_nvme.set_label(nvme if nvme is not None else _("Unavailable"))
         nvme_cls = "success" if nvme == "auto" else ("warning" if nvme is not None else None)
         set_style_class(self.sys_nvme, SEMANTIC_CLASSES, nvme_cls)
         nmi = read_abs("/proc/sys/kernel/nmi_watchdog") if SYSFS == "/sys" else None
         if nmi == "0":
-            self.sys_nmi.set_label("Desligado")
+            self.sys_nmi.set_label(_("Off"))
             set_style_class(self.sys_nmi, SEMANTIC_CLASSES, "success")
         elif nmi == "1":
-            self.sys_nmi.set_label("Ligado")
+            self.sys_nmi.set_label(_("On"))
             set_style_class(self.sys_nmi, SEMANTIC_CLASSES, "warning")
         else:
-            self.sys_nmi.set_label("Indisponível")
+            self.sys_nmi.set_label(_("Unavailable"))
             set_style_class(self.sys_nmi, SEMANTIC_CLASSES, None)
 
     def _cpu_target(self):
@@ -1119,7 +1143,6 @@ class SettingsWindow(Adw.ApplicationWindow):
             return
         current = read_cpu_settings()
         if current is not None and (force or current != self._cpu_current):
-            # A profile change can update the limits while a Turbo edit is pending.
             draft = self._cpu_target()
             if (force or self._cpu_current is None or draft == self._cpu_current
                     or draft[1:] != self._cpu_current[1:]):
@@ -1134,20 +1157,22 @@ class SettingsWindow(Adw.ApplicationWindow):
         enabled = available and not self._cpu_busy
         for row in (self.turbo, self.cpu_min, self.cpu_max):
             row.set_sensitive(enabled)
-        self.turbo.set_subtitle("" if available else "Controles da CPU indisponíveis")
+        self.turbo.set_subtitle("" if available else _("CPU controls unavailable"))
         target = self._cpu_target()
         valid = target[1] <= target[2]
-        self.cpu_min.set_subtitle("" if valid else "O mínimo não pode superar o máximo.")
-        self.apply_cpu.set_label("Aguarde…" if self._cpu_busy else "Aplicar")
+        self.cpu_min.set_subtitle("" if valid else _("Minimum cannot exceed maximum."))
+        self.apply_cpu.set_label(_("Working…") if self._cpu_busy else _("Apply"))
         self.apply_cpu.set_sensitive(enabled and valid and target != self._cpu_current)
         can_restore = self._cpu_undo is not None and self._cpu_undo[1] == self._cpu_current
         self.restore_cpu.set_sensitive(enabled and can_restore)
         if can_restore:
             turbo, low, high = self._cpu_undo[0]
-            state = "desligado" if turbo else "ligado"
-            self.restore_cpu.set_tooltip_text(f"Turbo {state}, mínimo {low}%, máximo {high}%")
+            state = _("off") if turbo else _("on")
+            self.restore_cpu.set_tooltip_text(
+                _("Turbo {state}, min {low}%, max {high}%", state=state, low=low, high=high)
+            )
         else:
-            self.restore_cpu.set_tooltip_text("Nenhum ajuste anterior nesta sessão")
+            self.restore_cpu.set_tooltip_text(_("No previous adjustment in this session"))
 
     def _submit_cpu(self, _button, restore):
         before = self._cpu_current
@@ -1169,10 +1194,10 @@ class SettingsWindow(Adw.ApplicationWindow):
                 try:
                     GLib.file_set_contents(CPU_UNDO, data.encode("ascii"))
                 except GLib.Error as exc:
-                    self._show_error("Não foi possível salvar o histórico da CPU", str(exc))
+                    self._show_error(_("Could not save CPU history"), str(exc))
             self._refresh_cpu(force=True)
 
-        message = "Ajustes anteriores restaurados" if restore else "Ajustes da CPU aplicados"
+        message = _("Previous CPU settings restored") if restore else _("CPU settings applied")
         self._run(("pkexec", HELPER, "cpu", *map(str, before + target)), message, finished)
 
     def _refresh_keyboard(self):
@@ -1182,7 +1207,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             max_brightness = 3
         labels = list(KBD_LEVELS)
         while len(labels) <= max_brightness:
-            labels.append(f"Nível {len(labels)}")
+            labels.append(_("Level {n}", n=len(labels)))
         self.kbd_row.set_model(Gtk.StringList.new(labels[: max_brightness + 1]))
         if brightness is not None:
             self.kbd_row.set_selected(min(max(brightness, 0), max_brightness))
@@ -1193,13 +1218,13 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._keyboard_current = keyboard_options(keyboard_config())
         except (OSError, UnicodeError):
             self._keyboard_current = None
-            self.idle.set_subtitle("Não foi possível ler a configuração.")
+            self.idle.set_subtitle(_("Could not read configuration."))
             self.idle.set_sensitive(False)
             self.als.set_sensitive(False)
             return
         seconds, als = self._keyboard_current
         options = dict(IDLE_TIMES)
-        options.setdefault(seconds, f"{seconds} segundos")
+        options.setdefault(seconds, _("{n} seconds", n=seconds))
         self._timeouts = list(options)
         self.idle.set_model(Gtk.StringList.new(list(options.values())))
         self.idle.set_selected(self._timeouts.index(seconds))
@@ -1215,7 +1240,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             scale = float(read(f"{sensor}/in_illuminance_scale") or 1) if raw is not None else None
         except ValueError:
             scale = None
-        value = "Indisponível" if scale is None else f"{raw * scale:.1f} lux".replace(".", ",")
+        value = _("Unavailable") if scale is None else f"{TR.fmt_decimal(raw * scale)} lux"
         self.lux.set_label(value)
         self.als.set_sensitive(self._keyboard_current is not None and self.kbd_row.get_sensitive()
                                and not self._keyboard_busy and (scale is not None or self.als.get_active()))
@@ -1238,7 +1263,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             KBD_CONFIG.parent.mkdir(parents=True, exist_ok=True)
             GLib.file_set_contents(str(KBD_CONFIG), text.encode("utf-8"))
         except (OSError, UnicodeError, GLib.Error) as exc:
-            self._show_error("Não foi possível salvar a iluminação", str(exc))
+            self._show_error(_("Could not save lighting settings"), str(exc))
             return
 
         self._keyboard_current = target
@@ -1250,13 +1275,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         def finished(success):
             self._keyboard_busy = False
             self._keyboard_retry = not success
-            self.apply_keyboard.set_label("Aplicar" if success else "Tentar novamente")
+            self.apply_keyboard.set_label(_("Apply") if success else _("Retry"))
             self.idle.set_sensitive(self.kbd_row.get_sensitive())
             self._read_light()
             self._keyboard_edited()
 
         self._run(("systemctl", "--user", "restart", "samsung-kbd-backlight.service"),
-                  "Iluminação automática atualizada", finished)
+                  _("Automatic lighting updated"), finished)
 
     def _refresh_firmware(self):
         for name, row in self.switches.items():
@@ -1268,29 +1293,29 @@ class SettingsWindow(Adw.ApplicationWindow):
         if self._loading or not self._limit_values:
             return
         value = self._limit_values[row.get_selected()]
-        self._write(("battery-limit", str(value)), "Limite de carga atualizado")
+        self._write(("battery-limit", str(value)), _("Charge limit updated"))
 
     def _on_profile_changed(self, row, _pspec):
         if self._loading or row.get_selected() == Gtk.INVALID_LIST_POSITION:
             return
         value, _label, ppd = PROFILES[row.get_selected()]
         if ppd:
-            self._run(("powerprofilesctl", "set", ppd), "Perfil de energia atualizado")
+            self._run(("powerprofilesctl", "set", ppd), _("Power profile updated"))
         else:
-            self._write(("profile", value), "Perfil de energia atualizado")
+            self._write(("profile", value), _("Power profile updated"))
 
     def _on_kbd_changed(self, row, _pspec):
         if self._loading:
             return
         value = row.get_selected()
-        self._write(("keyboard-backlight", str(value)), "Luz do teclado atualizada")
+        self._write(("keyboard-backlight", str(value)), _("Keyboard backlight updated"))
 
     def _on_switch(self, row, _pspec, name):
         if self._loading:
             return
         value = "1" if row.get_active() else "0"
         label = dict(FIRMWARE)[name]
-        self._write(("firmware-attribute", name, value), f"{label}: atualizado")
+        self._write(("firmware-attribute", name, value), _("{label}: updated", label=label))
 
     def _write(self, args, ok_message):
         self._run(("pkexec", HELPER, *args), ok_message)
@@ -1304,11 +1329,11 @@ class SettingsWindow(Adw.ApplicationWindow):
                 code = proc.returncode
                 error = (proc.stderr or proc.stdout).strip()
             except FileNotFoundError:
-                code, error = 127, f"{argv[0]} não encontrado"
+                code, error = 127, _("{cmd} not found", cmd=argv[0])
             except OSError as exc:
                 code, error = 126, str(exc)
             except subprocess.TimeoutExpired:
-                code, error = 124, "tempo esgotado"
+                code, error = 124, _("Timed out")
             GLib.idle_add(self._run_done, code, error, ok_message, finished)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1320,7 +1345,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         scroll = Gtk.ScrolledWindow(child=text, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     propagate_natural_height=True, max_content_height=240)
         dialog.set_extra_child(scroll)
-        dialog.add_response("close", "Fechar")
+        dialog.add_response("close", _("Close"))
         dialog.set_close_response("close")
         dialog.set_default_response("close")
         dialog.present(self)
@@ -1330,12 +1355,15 @@ class SettingsWindow(Adw.ApplicationWindow):
             finished(code == 0)
         if code == 0:
             self.toast.add_toast(Adw.Toast.new(ok_message))
-        elif "Os ajustes da CPU mudaram" in error:
-            self._show_error("Os ajustes da CPU mudaram", error)
+        elif "CPU settings changed" in error or "Os ajustes da CPU mudaram" in error:
+            self._show_error(_("CPU settings changed"), error)
         elif "dismissed" in error.lower() or "not authorized" in error.lower():
-            self._show_error("Autorização não concedida", error)
+            self._show_error(_("Authorization not granted"), error)
         else:
-            self._show_error("Não foi possível aplicar o ajuste", error or f"Código de saída: {code}")
+            self._show_error(
+                _("Could not apply setting"),
+                error or _("Exit code: {code}", code=code),
+            )
         self.refresh()
         return False
 

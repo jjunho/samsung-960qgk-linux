@@ -21,11 +21,6 @@ PPD = {"low-power": "power-saver", "quiet": None, "balanced": "balanced", "perfo
 
 SOURCES = ("battery", "ac")
 TIERS = ("economy", "balanced", "performance")
-TIER_LABELS = {
-    "economy": "Economia",
-    "balanced": "Equilibrado",
-    "performance": "Desempenho",
-}
 
 # Calibrated for the Core Ultra 7 155H (base 1.4/0.9/0.7 GHz, max 4.5/3.8/2.5 GHz)
 # and the NT960QGK DTT ceilings (low-power 15 W, quiet 25 W, balanced 28 W,

@@ -205,7 +205,8 @@ class CpuTests(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv('RUN_GTK_TESTS'), 'set RUN_GTK_TESTS=1 with a GTK display')
     def test_window(self):
-        gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookTest')
+        with patch.dict(os.environ, {'LC_ALL': 'pt_BR.UTF-8'}, clear=False):
+            gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookTest')
         Adw, GLib = gui['Adw'], gui['GLib']
         Adw.init()
         window = gui['SettingsWindow']
@@ -409,6 +410,18 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(text.get_text(), error)
             dialog.force_close()
             w.destroy()
+
+            # Verify English and Korean locales render cleanly via .po/.mo
+            for loc, expected_tab, expected_tier in (
+                ('en_US.UTF-8', 'Battery', 'Economy'),
+                ('ko_KR.UTF-8', '배터리', '절전'),
+            ):
+                with patch.dict(os.environ, {'LC_ALL': loc}, clear=False):
+                    loc_gui = runpy.run_path(str(GUI / 'samsung-960qgk-settings'), run_name='GalaxyBookLocaleTest')
+                lw = loc_gui['SettingsWindow'](None)
+                self.assertEqual(lw.tabs.get_page(lw.tabs.get_child_by_name('battery')).get_title(), expected_tab)
+                self.assertEqual(lw.tier_toggle.get_toggle(0).get_label(), expected_tier)
+                lw.destroy()
 
 
 if __name__ == '__main__':

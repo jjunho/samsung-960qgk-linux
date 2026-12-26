@@ -1,0 +1,435 @@
+# Portuguese translation for Galaxy Book (samsung-960qgk-settings).
+# Copyright (C) 2026 samsung-960qgk-linux contributors
+# This file is distributed under the MIT license.
+msgid ""
+msgstr ""
+"Project-Id-Version: samsung-960qgk-settings\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Battery"
+msgstr "Bateria"
+
+msgid "Performance"
+msgstr "Desempenho"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Unavailable"
+msgstr "Indisponível"
+
+msgid "unavailable"
+msgstr "indisponível"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Working…"
+msgstr "Aguarde…"
+
+msgid "Retry"
+msgstr "Tentar novamente"
+
+msgid "On"
+msgstr "Ligado"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Charge"
+msgstr "Carga"
+
+msgid "Battery status"
+msgstr "Estado da bateria"
+
+msgid "Charge limit"
+msgstr "Limite de carga"
+
+msgid "80% (maximum protection)"
+msgstr "80% (proteção máxima)"
+
+msgid "100% (no limit)"
+msgstr "100% (sem limite)"
+
+msgid "Capacity"
+msgstr "Capacidade"
+
+msgid "Battery health"
+msgstr "Saúde da bateria"
+
+msgid "Design capacity"
+msgstr "Capacidade de fábrica"
+
+msgid "Current full capacity"
+msgstr "Capacidade máxima atual"
+
+msgid "charging"
+msgstr "carregando"
+
+msgid "discharging"
+msgstr "descarregando"
+
+msgid "full"
+msgstr "cheia"
+
+msgid "not charging"
+msgstr "não carregando"
+
+msgid "Battery draw"
+msgstr "Consumo na bateria"
+
+msgid "Charging power"
+msgstr "Potência de carga"
+
+msgid "Runtime unavailable"
+msgstr "Autonomia indisponível"
+
+msgid "Estimated runtime: {duration}"
+msgstr "Autonomia estimada: {duration}"
+
+msgid "less than 1 min"
+msgstr "menos de 1 min"
+
+msgid "{hours} h {minutes:02d} min"
+msgstr "{hours} h {minutes:02d} min"
+
+msgid "{minutes} min"
+msgstr "{minutes} min"
+
+msgid "1 cycle"
+msgid_plural "{n} cycles"
+msgstr[0] "1 ciclo"
+msgstr[1] "{n} ciclos"
+
+msgid "Health unavailable"
+msgstr "Saúde indisponível"
+
+msgid "{health} · {wear} estimated wear"
+msgstr "{health} · {wear} de desgaste estimado"
+
+msgid "{cap} · {ratio} of design capacity"
+msgstr "{cap} · {ratio} da capacidade nominal"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Avg. freq."
+msgstr "Freq. média"
+
+msgid "Fan"
+msgstr "Ventoinha"
+
+msgid "PL1 limit"
+msgstr "Limite PL1"
+
+msgid "Power mode"
+msgstr "Modo de energia"
+
+msgid "Economy"
+msgstr "Economia"
+
+msgid "Balanced"
+msgstr "Equilibrado"
+
+msgctxt "mode"
+msgid "Performance"
+msgstr "Desempenho"
+
+msgid "On battery"
+msgstr "Na bateria"
+
+msgid "On AC"
+msgstr "Na tomada"
+
+msgid "Unknown power source"
+msgstr "Alimentação desconhecida"
+
+msgid "{source} · applies the preset configured for this power source"
+msgstr "{source} · aplica o preset configurado para esta alimentação"
+
+msgid "Could not detect power source"
+msgstr "Não foi possível identificar a alimentação"
+
+msgid "{source} · {tier}: {details}"
+msgstr "{source} · {tier}: {details}"
+
+msgid "{source} · Custom: {details}"
+msgstr "{source} · Personalizado: {details}"
+
+msgid "Power profile unavailable"
+msgstr "Perfil de energia indisponível"
+
+msgid "Turbo on"
+msgstr "Turbo ligado"
+
+msgid "Turbo off"
+msgstr "Turbo desligado"
+
+msgid "Low-power"
+msgstr "Econômico"
+
+msgid "Quiet"
+msgstr "Silencioso"
+
+msgid "Power profile (EC)"
+msgstr "Perfil de energia (EC)"
+
+msgid "Fan off"
+msgstr "Ventoinha desligada"
+
+msgid "Profile unavailable"
+msgstr "Perfil indisponível"
+
+msgid "Automatic power switching"
+msgstr "Troca automática por alimentação"
+
+msgid "Switch on AC and battery changes"
+msgstr "Alternar ao trocar entre tomada e bateria"
+
+msgid "Disabled. Manual changes stay active."
+msgstr "Desativada. Os ajustes escolhidos manualmente são mantidos."
+
+msgid "{source} ({tier}) · switches at GNOME login and on power changes."
+msgstr "{source} ({tier}) · troca ao entrar no GNOME e ao mudar de alimentação."
+
+msgid "Apply failed. Disable and enable to retry."
+msgstr "Falha ao aplicar. Desative e ative para tentar novamente."
+
+msgid "Could not detect power source."
+msgstr "Não foi possível identificar a alimentação."
+
+msgid "Invalid profile file."
+msgstr "Arquivo de perfis inválido."
+
+msgid "Profile service unavailable."
+msgstr "Serviço de perfis indisponível."
+
+msgid "Waiting for next reading…"
+msgstr "Aguardando a próxima leitura…"
+
+msgid "Customize all 6 presets"
+msgstr "Personalizar os 6 presets"
+
+msgid "Edit Economy, Balanced, and Performance for battery and AC"
+msgstr "Editar Economia, Equilibrado e Desempenho para bateria e tomada"
+
+msgid "Customize presets"
+msgstr "Personalizar presets"
+
+msgid "Battery presets"
+msgstr "Presets na bateria"
+
+msgid "AC presets"
+msgstr "Presets na tomada"
+
+msgid "Restore defaults"
+msgstr "Restaurar padrões"
+
+msgid "Save presets"
+msgstr "Salvar presets"
+
+msgid "Presets saved"
+msgstr "Presets salvos"
+
+msgid "Advanced manual controls"
+msgstr "Ajuste manual avançado"
+
+msgid "Firmware (EC) profile, Turbo Boost, and CPU limits"
+msgstr "Perfil do firmware (EC), Turbo Boost e limites da CPU"
+
+msgid "Turbo Boost"
+msgstr "Turbo Boost"
+
+msgid "Minimum performance (%)"
+msgstr "Desempenho mínimo (%)"
+
+msgid "Maximum performance (%)"
+msgstr "Desempenho máximo (%)"
+
+msgid "Minimum cannot exceed maximum."
+msgstr "O mínimo não pode superar o máximo."
+
+msgid "CPU controls unavailable"
+msgstr "Controles da CPU indisponíveis"
+
+msgid "Restore previous"
+msgstr "Restaurar anterior"
+
+msgid "Turbo {state}, min {low}%, max {high}%"
+msgstr "Turbo {state}, mínimo {low}%, máximo {high}%"
+
+msgid "No previous adjustment in this session"
+msgstr "Nenhum ajuste anterior nesta sessão"
+
+msgid "on"
+msgstr "ligado"
+
+msgid "off"
+msgstr "desligado"
+
+msgid "Lighting"
+msgstr "Iluminação"
+
+msgid "Keyboard backlight"
+msgstr "Luz do teclado"
+
+msgctxt "keyboard"
+msgid "Off"
+msgstr "Desligada"
+
+msgid "Low"
+msgstr "Baixa"
+
+msgid "Medium"
+msgstr "Média"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Level {n}"
+msgstr "Nível {n}"
+
+msgid "Automatic lighting"
+msgstr "Iluminação automática"
+
+msgid "Turn off when idle"
+msgstr "Apagar por inatividade"
+
+msgid "Ambient light sensor"
+msgstr "Sensor de luz"
+
+msgid "Turns the backlight off in bright rooms and restores it in the dark."
+msgstr "Apaga o teclado em ambientes claros e restaura o brilho no escuro."
+
+msgid "Ambient light"
+msgstr "Luz ambiente"
+
+msgid "Never"
+msgstr "Nunca"
+
+msgid "30 seconds"
+msgstr "30 segundos"
+
+msgid "1 minute"
+msgstr "1 minuto"
+
+msgid "3 minutes"
+msgstr "3 minutos"
+
+msgid "5 minutes"
+msgstr "5 minutos"
+
+msgid "10 minutes"
+msgstr "10 minutos"
+
+msgid "{n} seconds"
+msgstr "{n} segundos"
+
+msgid "Could not read configuration."
+msgstr "Não foi possível ler a configuração."
+
+msgid "Device"
+msgstr "Dispositivo"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "OS"
+msgstr "Sistema"
+
+msgid "Kernel"
+msgstr "Kernel"
+
+msgid "Galaxy Book options"
+msgstr "Opções do Galaxy Book"
+
+msgid "Power on when lid opens"
+msgstr "Ligar ao abrir a tampa"
+
+msgid "Block recording (microphone)"
+msgstr "Bloquear gravação (microfone)"
+
+msgid "USB charging while powered off"
+msgstr "Carregar por USB com o computador desligado"
+
+msgid "Power optimizations"
+msgstr "Otimizações de energia"
+
+msgid "Thermal PL1 limit"
+msgstr "Limite térmico PL1"
+
+msgid "NVMe runtime PM"
+msgstr "NVMe runtime PM"
+
+msgid "NMI watchdog"
+msgstr "NMI watchdog"
+
+msgid "{tier} ({source}) applied"
+msgstr "{tier} ({source}) aplicado"
+
+msgid "Previous CPU settings restored"
+msgstr "Ajustes anteriores restaurados"
+
+msgid "CPU settings applied"
+msgstr "Ajustes da CPU aplicados"
+
+msgid "Automatic lighting updated"
+msgstr "Iluminação automática atualizada"
+
+msgid "Charge limit updated"
+msgstr "Limite de carga atualizado"
+
+msgid "Power profile updated"
+msgstr "Perfil de energia atualizado"
+
+msgid "Keyboard backlight updated"
+msgstr "Luz do teclado atualizada"
+
+msgid "{label}: updated"
+msgstr "{label}: atualizado"
+
+msgid "Could not read saved profiles"
+msgstr "Não foi possível ler os perfis salvos"
+
+msgid "Could not save profiles"
+msgstr "Não foi possível salvar os perfis"
+
+msgid "Could not apply preset"
+msgstr "Não foi possível aplicar o preset"
+
+msgid "Unknown error"
+msgstr "Falha desconhecida"
+
+msgid "Could not save CPU history"
+msgstr "Não foi possível salvar o histórico da CPU"
+
+msgid "Could not save lighting settings"
+msgstr "Não foi possível salvar a iluminação"
+
+msgid "{cmd} not found"
+msgstr "{cmd} não encontrado"
+
+msgid "Timed out"
+msgstr "Tempo esgotado"
+
+msgid "CPU settings changed"
+msgstr "Os ajustes da CPU mudaram"
+
+msgid "Authorization not granted"
+msgstr "Autorização não concedida"
+
+msgid "Could not apply setting"
+msgstr "Não foi possível aplicar o ajuste"
+
+msgid "Exit code: {code}"
+msgstr "Código de saída: {code}"

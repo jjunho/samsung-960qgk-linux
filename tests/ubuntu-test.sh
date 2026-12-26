@@ -4,7 +4,7 @@ set -euo pipefail
 
 if [ "${1:-}" != --container ]; then
 	cd "$(dirname "$0")/.."
-	tar cf - install.sh uninstall.sh verify.sh scripts gui systemd polkit sysctl udev easyeffects tests |
+	tar cf - install.sh uninstall.sh verify.sh scripts gui po systemd polkit sysctl udev easyeffects tests |
 		timeout 480s docker run --rm -i -w /project ubuntu:26.04 bash -ec \
 		'tar xf -; exec ./tests/ubuntu-test.sh --container'
 	exit 0
@@ -110,7 +110,10 @@ grep -Fx 'restart samsung-thermal-guard.service' /tmp/systemctl-0
 cmp scripts/samsung-thermal-guard.sh /usr/local/sbin/samsung-thermal-guard.sh
 cmp systemd/samsung-thermal-guard.service /etc/systemd/system/samsung-thermal-guard.service
 cmp scripts/samsung-mode /usr/local/bin/samsung-mode
+cmp gui/galaxy_i18n.py "$home/.local/bin/galaxy_i18n.py"
 cmp gui/galaxy_profiles.py "$home/.local/bin/galaxy_profiles.py"
+test -s "$home/.local/share/locale/pt/LC_MESSAGES/samsung-960qgk-settings.mo"
+test -s "$home/.local/share/locale/ko/LC_MESSAGES/samsung-960qgk-settings.mo"
 cmp scripts/samsung-kbd-backlight "$home/.local/bin/samsung-kbd-backlight"
 cmp gui/samsung-960qgk-set /usr/local/libexec/samsung-960qgk-set
 cmp gui/samsung-960qgk-settings "$home/.local/bin/samsung-960qgk-settings"
@@ -131,7 +134,9 @@ grep -Fx 'disable --now samsung-thermal-guard.service' /tmp/systemctl-0
 for file in /usr/local/{bin/samsung-mode,sbin/samsung-thermal-guard.sh,libexec/samsung-960qgk-set} \
 	/etc/systemd/system/samsung-thermal-guard.service /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules \
 	/etc/sysctl.d/90-samsung-960qgk-power.conf /etc/udev/rules.d/80-samsung-960qgk-power.rules \
-	"$home"/.local/bin/{samsung-960qgk-settings,galaxy_profiles.py,samsung-kbd-backlight} \
+	"$home"/.local/bin/{samsung-960qgk-settings,galaxy_i18n.py,galaxy_profiles.py,samsung-kbd-backlight} \
+	"$home/.local/share/locale/pt/LC_MESSAGES/samsung-960qgk-settings.mo" \
+	"$home/.local/share/locale/ko/LC_MESSAGES/samsung-960qgk-settings.mo" \
 	"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg" "$desktop"; do
 	if [ -e "$file" ]; then echo "not removed: $file" >&2; exit 1; fi
 done

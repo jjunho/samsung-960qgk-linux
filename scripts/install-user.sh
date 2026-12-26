@@ -90,7 +90,9 @@ install -Dm644 "$ROOT/systemd/samsung-kbd-backlight.service" \
 rm -f "$HOME/.config/systemd/user/default.target.wants/samsung-kbd-backlight.service"
 
 # The monitor only applies presets after the user enables them in Galaxy Book.
+install -Dm644 "$ROOT/gui/galaxy_i18n.py" "$HOME/.local/bin/galaxy_i18n.py"
 install -Dm644 "$ROOT/gui/galaxy_profiles.py" "$HOME/.local/bin/galaxy_profiles.py"
+python3 -B "$ROOT/gui/galaxy_i18n.py" --compile "$ROOT/po" "${XDG_DATA_HOME:-$HOME/.local/share}/locale"
 install -Dm644 "$ROOT/systemd/samsung-power-profiles.service" \
 	"$HOME/.config/systemd/user/samsung-power-profiles.service"
 systemctl --user daemon-reload
