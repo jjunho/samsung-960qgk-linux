@@ -66,3 +66,40 @@ Before the governor, performance reached 55 °C on the chassis sensor and
 Constants at the top of `scripts/samsung-thermal-guard.sh`:
 `CEIL_*`, `CUT_*`, `RESTORE`, `PL1_MIN`. `STATE_FILE` overrides the path of the
 last-written state file (the tests point it inside their fake sysfs tree).
+
+## Battery vs performance sweet spot (Core Ultra 7 155H)
+
+Measured `cpufreq` limits on the `NT960QGK` Meteor Lake 155H:
+
+| Core type | Base (`no_turbo=1`) | Max (`no_turbo=0`) | 70% cap |
+|---|---|---|---|
+| P-cores (`policy0..11`) | 1.4 GHz | 4.5 GHz | ~3.15 GHz |
+| E-cores (`policy12..19`) | 0.9 GHz | 3.8 GHz | ~2.65 GHz |
+| LP-E cores (`policy20..21`) | 0.7 GHz | 2.5 GHz | ~1.75 GHz |
+
+Disabling Turbo Boost on battery (`no_turbo=1`) caps the CPU to 0.7–1.4 GHz,
+which degrades UI responsiveness and prevents quick race-to-idle. The default
+battery preset in `gui/galaxy_profiles.py` therefore pairs `low-power` (15 W
+PL1 ceiling + `power-saver` EPP) with **Turbo on** and `max_perf_pct = 70%`.
+
+In addition, `install.sh` installs reversible idle-wakeup tuning that does not
+throttle active workloads:
+
+- `sysctl/90-samsung-960qgk-power.conf`: `kernel.nmi_watchdog = 0` and
+  `vm.dirty_writeback_centisecs = 1500`.
+- `udev/80-samsung-960qgk-power.rules`: PCIe runtime PM (`auto`) for NVMe
+  controllers (`0x010802`, Samsung PM9A1) so the SoC can reach deeper Package
+  C-states while idle.
+
+### Display & audio battery notes
+
+- **OLED Variable Refresh Rate (VRR)**: the `SDC4187` panel exposes native VRR
+  modes (`+vrr`, 48–120 Hz) on GNOME Wayland rather than a fixed 60 Hz mode;
+  enabling VRR in GNOME Settings → Displays drops refresh power while idle
+  while keeping 120 Hz during motion.
+- **Panel Self Refresh (`i915.enable_psr`)**: forcing `i915.enable_psr=0` on
+  the kernel command line keeps the display link active and can add ~1–2.5 W
+  at idle; only keep it if your kernel triggers panel flicker without it.
+- **EasyEffects DSP**: the full Dolby chain uses continuous CPU when streams
+  are active; switch to `Flat (Bypass)` on headphones or when maximizing
+  battery runtime.

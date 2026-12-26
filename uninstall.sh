@@ -45,8 +45,22 @@ rm -f /etc/systemd/system/samsung-thermal-guard.service
 systemctl daemon-reload
 rm -f /usr/local/sbin/samsung-thermal-guard.sh /usr/local/bin/samsung-mode \
 	/usr/local/libexec/samsung-960qgk-set \
-	/etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules
+	/etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules \
+	/etc/sysctl.d/90-samsung-960qgk-power.conf \
+	/etc/udev/rules.d/80-samsung-960qgk-power.rules
 rm -rf /run/samsung-thermal-guard
+
+if [ "${SYSFS_ROOT:-/sys}" = /sys ]; then
+	[ -w /proc/sys/kernel/nmi_watchdog ] && printf '1\n' >/proc/sys/kernel/nmi_watchdog 2>/dev/null || true
+	[ -w /proc/sys/vm/dirty_writeback_centisecs ] && printf '500\n' >/proc/sys/vm/dirty_writeback_centisecs 2>/dev/null || true
+	command -v udevadm >/dev/null && udevadm control --reload >/dev/null 2>&1 || true
+fi
+for pci_dev in "${SYSFS_ROOT:-/sys}"/bus/pci/devices/*; do
+	[ -r "$pci_dev/class" ] || continue
+	if [ "$(cat "$pci_dev/class" 2>/dev/null)" = 0x010802 ] && [ -w "$pci_dev/power/control" ]; then
+		printf 'on\n' >"$pci_dev/power/control" 2>/dev/null || true
+	fi
+done
 
 # Rewriting the current profile makes the EC program its own PL1 limits again;
 # otherwise the governor's last value stays until a profile change or reboot.

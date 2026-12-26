@@ -4,7 +4,7 @@ set -euo pipefail
 
 if [ "${1:-}" != --container ]; then
 	cd "$(dirname "$0")/.."
-	tar cf - install.sh uninstall.sh verify.sh scripts gui systemd polkit easyeffects tests |
+	tar cf - install.sh uninstall.sh verify.sh scripts gui systemd polkit sysctl udev easyeffects tests |
 		timeout 480s docker run --rm -i -w /project ubuntu:26.04 bash -ec \
 		'tar xf -; exec ./tests/ubuntu-test.sh --container'
 	exit 0
@@ -50,8 +50,10 @@ for rail in intel-rapl:0 intel-rapl-mmio:0; do
 done
 echo 25000000 >"$SYSFS_ROOT/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
 echo 64000000 >"$SYSFS_ROOT/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw"
-mkdir -p "$SYSFS_ROOT/devices/system/cpu/intel_pstate"
+mkdir -p "$SYSFS_ROOT/devices/system/cpu/intel_pstate" "$SYSFS_ROOT/bus/pci/devices/0000:01:00.0/power"
 echo 80 >"$SYSFS_ROOT/devices/system/cpu/intel_pstate/max_perf_pct"
+echo 0x010802 >"$SYSFS_ROOT/bus/pci/devices/0000:01:00.0/class"
+echo on >"$SYSFS_ROOT/bus/pci/devices/0000:01:00.0/power/control"
 # Seed conflicting legacy thermal services and a shadowing user samsung-mode.
 mkdir -p /etc/systemd/system /usr/local/sbin /var/lib/thermal-profile /run/samsung-thermal-guard
 touch /etc/systemd/system/thermal-profile.service /etc/systemd/system/thermal-cap.service \
@@ -70,6 +72,7 @@ test ! -e /var/lib/thermal-profile
 test ! -e /run/samsung-thermal-guard/state
 [ "$(cat "$SYSFS_ROOT/class/powercap/intel-rapl:0/constraint_1_power_limit_uw")" = 64000000 ]
 [ "$(cat "$SYSFS_ROOT/devices/system/cpu/intel_pstate/max_perf_pct")" = 100 ]
+[ "$(cat "$SYSFS_ROOT/bus/pci/devices/0000:01:00.0/power/control")" = auto ]
 if ./scripts/install-user.sh; then echo 'desktop installer accepted root' >&2; exit 1; fi
 user ./scripts/install-user.sh
 test ! -e "$home/.local/bin/samsung-mode"
@@ -111,6 +114,8 @@ cmp scripts/samsung-kbd-backlight "$home/.local/bin/samsung-kbd-backlight"
 cmp gui/samsung-960qgk-set /usr/local/libexec/samsung-960qgk-set
 cmp gui/samsung-960qgk-settings "$home/.local/bin/samsung-960qgk-settings"
 cmp polkit/50-samsung-960qgk-settings.rules /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules
+cmp sysctl/90-samsung-960qgk-power.conf /etc/sysctl.d/90-samsung-960qgk-power.conf
+cmp udev/80-samsung-960qgk-power.rules /etc/udev/rules.d/80-samsung-960qgk-power.rules
 
 echo 'GTK window, CPU and battery tests on Ubuntu 26.04'
 user env RUN_GTK_TESTS=1 GTK_A11Y=none GSETTINGS_BACKEND=memory G_DEBUG=fatal-criticals \
@@ -124,10 +129,12 @@ done
 grep -Fx 'disable --now samsung-thermal-guard.service' /tmp/systemctl-0
 for file in /usr/local/{bin/samsung-mode,sbin/samsung-thermal-guard.sh,libexec/samsung-960qgk-set} \
 	/etc/systemd/system/samsung-thermal-guard.service /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules \
+	/etc/sysctl.d/90-samsung-960qgk-power.conf /etc/udev/rules.d/80-samsung-960qgk-power.rules \
 	"$home"/.local/bin/{samsung-960qgk-settings,galaxy_profiles.py,samsung-kbd-backlight} \
 	"$home/.local/share/icons/hicolor/scalable/apps/samsung-960qgk-settings.svg" "$desktop"; do
 	if [ -e "$file" ]; then echo "not removed: $file" >&2; exit 1; fi
 done
+[ "$(cat "$SYSFS_ROOT/bus/pci/devices/0000:01:00.0/power/control")" = on ]
 sha256sum -c /tmp/settings.sha256
 if user ./verify.sh >/dev/null 2>&1; then echo 'missing installation not detected' >&2; exit 1; fi
 echo 'Ubuntu install, reinstall, GTK and uninstall checks passed'

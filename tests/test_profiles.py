@@ -75,7 +75,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.maximum.read_text(), '75')
         self.monitor.tick()
         self.assertEqual(self.mode.read_text(), 'low-power')
-        self.assertEqual(profiles.cpu_state(), ('1', '8', '80'))
+        self.assertEqual(profiles.cpu_state(), ('0', '8', '70'))
         self.power.write_text('1')
         self.activate()
         self.assertEqual(profiles.cpu_state(), ('0', '8', '100'))

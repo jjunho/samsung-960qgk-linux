@@ -12,9 +12,12 @@ CONFIG = Path.home() / ".config/samsung-960qgk/power-profiles.json"
 STATUS = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/" + str(os.getuid()))) / "samsung-power-profiles/status"
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
 PPD = {"low-power": "power-saver", "quiet": None, "balanced": "balanced", "performance": "performance"}
+# On the Core Ultra 7 155H, disabling Turbo caps P-cores at 1.4 GHz and E-cores
+# at 0.9 GHz, hurting responsiveness and race-to-idle. Keeping Turbo on with a
+# 70% cap under the 15 W low-power ceiling sits at the V/f efficiency knee.
 DEFAULTS = {
     "enabled": False,
-    "battery": {"mode": "low-power", "turbo": False, "min": 8, "max": 80},
+    "battery": {"mode": "low-power", "turbo": True, "min": 8, "max": 70},
     "ac": {"mode": "balanced", "turbo": True, "min": 8, "max": 100},
 }
 

@@ -83,6 +83,24 @@ install -Dm644 "$ROOT/systemd/samsung-thermal-guard.service" /etc/systemd/system
 install -Dm755 "$ROOT/gui/samsung-960qgk-set" /usr/local/libexec/samsung-960qgk-set
 install -Dm644 "$ROOT/polkit/50-samsung-960qgk-settings.rules" \
 	/etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules
+install -Dm644 "$ROOT/sysctl/90-samsung-960qgk-power.conf" \
+	/etc/sysctl.d/90-samsung-960qgk-power.conf
+install -Dm644 "$ROOT/udev/80-samsung-960qgk-power.rules" \
+	/etc/udev/rules.d/80-samsung-960qgk-power.rules
+
+# Apply idle-wakeup sysctl and NVMe PCIe runtime PM live when writable
+# (containers may mount /proc/sys read-only).
+if [ "$SYSFS" = /sys ]; then
+	[ -w /proc/sys/kernel/nmi_watchdog ] && printf '0\n' >/proc/sys/kernel/nmi_watchdog 2>/dev/null || true
+	[ -w /proc/sys/vm/dirty_writeback_centisecs ] && printf '1500\n' >/proc/sys/vm/dirty_writeback_centisecs 2>/dev/null || true
+	command -v udevadm >/dev/null && udevadm control --reload >/dev/null 2>&1 || true
+fi
+for pci_dev in "$SYSFS"/bus/pci/devices/*; do
+	[ -r "$pci_dev/class" ] || continue
+	if [ "$(cat "$pci_dev/class" 2>/dev/null)" = 0x010802 ] && [ -w "$pci_dev/power/control" ]; then
+		printf 'auto\n' >"$pci_dev/power/control" 2>/dev/null || true
+	fi
+done
 
 systemctl daemon-reload
 systemctl enable samsung-thermal-guard.service
@@ -93,6 +111,8 @@ echo "  /usr/local/sbin/samsung-thermal-guard.sh"
 echo "  /usr/local/bin/samsung-mode"
 echo "  /usr/local/libexec/samsung-960qgk-set"
 echo "  /etc/polkit-1/rules.d/50-samsung-960qgk-settings.rules"
+echo "  /etc/sysctl.d/90-samsung-960qgk-power.conf"
+echo "  /etc/udev/rules.d/80-samsung-960qgk-power.rules"
 echo "  /etc/systemd/system/samsung-thermal-guard.service (enabled)"
 echo
 echo "run the desktop setup as your user, without sudo:"

@@ -1,0 +1,3 @@
+# Enable PCIe runtime power management on NVMe controllers (Samsung PM9A1)
+# so the Meteor Lake SoC can enter deep Package C-states while idle.
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{class}=="0x010802", ATTR{power/control}="auto"

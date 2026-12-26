@@ -63,6 +63,23 @@ elif [ "$mode_path" = "$HOME/.local/bin/samsung-mode" ]; then
 	echo "legacy $HOME/.local/bin/samsung-mode shadows /usr/local/bin/samsung-mode (run ./scripts/install-user.sh)" >&2
 	rc=1
 fi
+for cfg in /etc/sysctl.d/90-samsung-960qgk-power.conf /etc/udev/rules.d/80-samsung-960qgk-power.rules; do
+	if [ ! -r "$cfg" ]; then
+		echo "missing power config: $cfg (run sudo ./install.sh)" >&2
+		rc=1
+	fi
+done
+if [ -r /proc/sys/kernel/nmi_watchdog ] && [ -r /proc/sys/vm/dirty_writeback_centisecs ]; then
+	printf 'tuning  : nmi_watchdog=%s dirty_writeback=%s\n' \
+		"$(cat /proc/sys/kernel/nmi_watchdog 2>/dev/null)" \
+		"$(cat /proc/sys/vm/dirty_writeback_centisecs 2>/dev/null)"
+fi
+for pci_dev in "$SYSFS"/bus/pci/devices/*; do
+	[ -r "$pci_dev/class" ] || continue
+	if [ "$(cat "$pci_dev/class" 2>/dev/null)" = 0x010802 ]; then
+		printf 'nvme pm : %s (%s)\n' "$(cat "$pci_dev/power/control" 2>/dev/null)" "$(basename "$pci_dev")"
+	fi
+done
 
 echo "== desktop"
 for file in /usr/local/libexec/samsung-960qgk-set "$HOME/.local/bin/samsung-960qgk-settings" \

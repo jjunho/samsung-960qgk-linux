@@ -14,6 +14,7 @@ and reverse-engineering notes in `docs/` are reference material, not setup steps
 | Area | What it does | Status |
 |---|---|---|
 | `scripts/samsung-thermal-guard.sh` | Userspace DPTF substitute: PL1 ceilings from Samsung's own DTT DataVault, clamped on MSR and MMIO RAPL, lowered when the chassis/CPU get hot | working |
+| `sysctl/` + `udev/` | Low-wakeup power tuning (`nmi_watchdog=0`, `dirty_writeback_centisecs=1500`, NVMe PCIe runtime PM `auto`) for deeper idle C-states without sacrificing speed | working |
 | `scripts/samsung-mode` | exposes the 4th EC profile (`quiet`) that GNOME/power-profiles-daemon hide, plus fan RPM readout | working |
 | `scripts/install-icc.sh` | original Samsung AMOLED ICC profiles (base, AdobeRGB, P3, sRGB, Auto), extracted locally from Windows, attached to the panel via colord | working |
 | `scripts/install-user.sh` | per-user display ICC profiles, EasyEffects 8 speaker presets (`easyeffects/output/`), the Galaxy Book GUI entry, the keyboard backlight service, and legacy supervisor cleanup | working |
@@ -194,8 +195,19 @@ In **Desempenho**, select **Perfis automáticos**. Open **Na bateria** or
 
 | Source | Mode | Turbo Boost | CPU range |
 |---|---|---|---|
-| Battery | Econômico | Off | 8–80% |
+| Battery | Econômico | On | 8–70% |
 | AC | Equilibrado | On | 8–100% |
+
+Why Turbo stays **On** on battery: on the Core Ultra 7 155H, disabling Turbo
+locks P-cores at 1.4 GHz and E-cores at 0.9 GHz, hurting both responsiveness
+and race-to-idle. Capping `max_perf_pct` at 70% under the 15 W `low-power`
+ceiling stays at the voltage/frequency efficiency knee.
+
+For extra battery life without sacrificing CPU speed: enable **Variable Refresh
+Rate** (48–120 Hz on the `SDC4187` OLED panel) in GNOME Settings → Displays,
+avoid disabling `i915` Panel Self Refresh (`i915.enable_psr=0`) unless your
+kernel flickers, and keep EasyEffects on `Flat (Bypass)` when using headphones.
+Details: [docs/power-thermal.md](docs/power-thermal.md).
 
 The user service checks the power source every two seconds. It applies the
 matching preset after two consistent readings at login, when enabled, after
