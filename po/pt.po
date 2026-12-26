@@ -430,3 +430,12 @@ msgstr "Não foi possível aplicar o ajuste"
 
 msgid "Exit code: {code}"
 msgstr "Código de saída: {code}"
+
+msgid "Main menu"
+msgstr "Menu principal"
+
+msgid "About Galaxy Book"
+msgstr "Sobre o Galaxy Book"
+
+msgid "Battery, power profiles, keyboard lighting and firmware controls for the Samsung Galaxy Book4 Pro 360."
+msgstr "Controles de bateria, perfis de energia, iluminação do teclado e firmware para o Samsung Galaxy Book4 Pro 360."

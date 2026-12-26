@@ -466,6 +466,17 @@ class CpuTests(unittest.TestCase):
             self.assertTrue(text.get_wrap())
             self.assertEqual(text.get_text(), error)
             dialog.force_close()
+
+            # About dialog via window action (menu -> About Galaxy Book)
+            w.about_action.activate(None)
+            about = w.get_visible_dialog()
+            self.assertIsInstance(about, Adw.AboutDialog)
+            self.assertEqual(about.get_application_name(), 'Galaxy Book')
+            self.assertEqual(about.get_version(), gui['APP_VERSION'])
+            self.assertEqual(about.get_website(), gui['APP_URL'])
+            self.assertIn('Platform profile:', about.get_debug_info())
+            self.assertIn('PL1:', about.get_debug_info())
+            about.force_close()
             w.destroy()
 
             # Verify English and Korean locales render cleanly via .po/.mo

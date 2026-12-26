@@ -429,3 +429,12 @@ msgstr ""
 
 msgid "Exit code: {code}"
 msgstr ""
+
+msgid "Main menu"
+msgstr ""
+
+msgid "About Galaxy Book"
+msgstr ""
+
+msgid "Battery, power profiles, keyboard lighting and firmware controls for the Samsung Galaxy Book4 Pro 360."
+msgstr ""

@@ -429,3 +429,12 @@ msgstr "설정을 적용할 수 없습니다"
 
 msgid "Exit code: {code}"
 msgstr "종료 코드: {code}"
+
+msgid "Main menu"
+msgstr "주 메뉴"
+
+msgid "About Galaxy Book"
+msgstr "Galaxy Book 정보"
+
+msgid "Battery, power profiles, keyboard lighting and firmware controls for the Samsung Galaxy Book4 Pro 360."
+msgstr "Samsung Galaxy Book4 Pro 360용 배터리, 전원 프로필, 키보드 조명 및 펌웨어 제어 앱입니다."

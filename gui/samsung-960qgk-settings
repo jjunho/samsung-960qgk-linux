@@ -21,9 +21,13 @@ import galaxy_profiles as profiles
 
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 APP_ID = "org.jjunho.Samsung960qgkSettings"
+APP_ICON = "samsung-960qgk-settings"
+APP_VERSION = "1.1.0"
+APP_URL = "https://github.com/jjunho/samsung-960qgk-linux"
+APP_ISSUES_URL = f"{APP_URL}/issues"
 SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
 
@@ -491,7 +495,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Galaxy Book")
         install_css()
-        self.set_icon_name("samsung-960qgk-settings")
+        self.set_icon_name(APP_ICON)
         self.set_default_size(940, 640)
         self.set_size_request(360, 460)
         self._loading = False
@@ -522,6 +526,18 @@ class SettingsWindow(Adw.ApplicationWindow):
 
         toolbar = Adw.ToolbarView()
         self.header = Adw.HeaderBar()
+        self.about_action = Gio.SimpleAction.new("about", None)
+        self.about_action.connect("activate", self._show_about)
+        self.add_action(self.about_action)
+        menu = Gio.Menu()
+        menu.append(_("About Galaxy Book"), "win.about")
+        self.menu_button = Gtk.MenuButton(
+            icon_name="open-menu-symbolic",
+            menu_model=menu,
+            primary=True,
+            tooltip_text=_("Main menu"),
+        )
+        self.header.pack_end(self.menu_button)
         self.tabs = Adw.ViewStack()
         self.switcher = Adw.ViewSwitcher(stack=self.tabs, policy=Adw.ViewSwitcherPolicy.WIDE)
         self.window_title = Adw.WindowTitle(title="Galaxy Book")
@@ -1457,6 +1473,49 @@ class SettingsWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._run_done, code, error, ok_message, finished)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _debug_info(self):
+        board = read("class/dmi/id/board_name") or read("class/dmi/id/product_name") or "unknown"
+        os_name = GLib.get_os_info("PRETTY_NAME") or "unknown"
+        kernel = os.uname().release
+        profile = read(PROFILE) or "unavailable"
+        cpu = read_cpu_settings()
+        cpu_text = f"no_turbo={cpu[0]} min={cpu[1]}% max={cpu[2]}%" if cpu else "unavailable"
+        pl1 = read_pl1_watts()
+        pl1_text = f"{pl1} W" if pl1 is not None else "unavailable"
+        nvme = read_nvme_pm() or "unavailable"
+        source = profiles.power_source() or "unknown"
+        return "\n".join((
+            f"App: Galaxy Book {APP_VERSION}",
+            f"Model: {board}",
+            f"OS: {os_name}",
+            f"Kernel: {kernel}",
+            f"Power source: {source}",
+            f"Platform profile: {profile}",
+            f"CPU: {cpu_text}",
+            f"PL1: {pl1_text}",
+            f"NVMe runtime PM: {nvme}",
+        ))
+
+    def _show_about(self, *_args):
+        dialog = Adw.AboutDialog(
+            application_name="Galaxy Book",
+            application_icon=APP_ICON,
+            developer_name="Juliano Paiva Junho",
+            version=APP_VERSION,
+            comments=_(
+                "Battery, power profiles, keyboard lighting and firmware controls "
+                "for the Samsung Galaxy Book4 Pro 360."
+            ),
+            website=APP_URL,
+            issue_url=APP_ISSUES_URL,
+            debug_info=self._debug_info(),
+            debug_info_filename="samsung-960qgk-debug.txt",
+            copyright="© 2026 Juliano Paiva Junho",
+            license_type=Gtk.License.MIT_X11,
+            developers=["Juliano Paiva Junho"],
+        )
+        dialog.present(self)
 
     def _show_error(self, heading, details):
         dialog = Adw.AlertDialog(heading=heading)
