@@ -112,10 +112,10 @@ LIMITS = [
     (90, "90%"),
     (100, _("100% (no limit)")),
 ]
-# (sysfs profile, label, power-profiles-daemon profile or None to write sysfs)
+# (sysfs profile, label, power-profiles-daemon profile)
 PROFILES = [
     ("low-power", _("Low-power"), "power-saver"),
-    ("quiet", _("Quiet"), None),
+    ("quiet", _("Quiet"), "power-saver"),
     ("balanced", _("Balanced"), "balanced"),
     ("performance", TR.pgettext("mode", "Performance"), "performance"),
 ]
@@ -500,6 +500,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._column_boxes = []
         self._limit_values = []
         self._preset_busy = False
+        self._profile_busy = False
         self._cpu_busy = False
         self._keyboard_busy = False
         self._profile_status = None
@@ -1005,7 +1006,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _refresh_profile(self):
         profile = read(PROFILE)
         values = [value for value, _, _ in PROFILES]
-        self.profile_row.set_sensitive(profile in values)
+        self.profile_row.set_sensitive(profile in values and not self._profile_busy and not self._preset_busy)
         if profile not in values:
             if self.profile_row.get_model() is not None:
                 self.profile_row.set_model(None)
@@ -1035,7 +1036,9 @@ class SettingsWindow(Adw.ApplicationWindow):
         mode = read(PROFILE)
         cpu = read_cpu_settings()
         tier = profiles.matching_tier(self._config, source, mode, cpu)
-        self.tier_toggle.set_sensitive(source is not None and not self._preset_busy and not self._cpu_busy)
+        self.tier_toggle.set_sensitive(
+            source is not None and not self._preset_busy and not self._profile_busy and not self._cpu_busy
+        )
         set_style_class(self.tier_toggle, TIER_CLASSES, f"tier-{tier}" if tier else None)
         if tier is not None:
             if self.tier_toggle.get_active_name() != tier:
@@ -1071,7 +1074,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             row.set_sensitive(self._config["enabled"])
 
     def _on_tier_selected(self, toggle, _pspec):
-        if self._loading or self._preset_busy:
+        if self._loading or self._preset_busy or self._profile_busy:
             return
         tier = toggle.get_active_name()
         source = self._current_source
@@ -1086,6 +1089,7 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _apply_preset(self, preset, ok_message):
         self._preset_busy = True
         self.tier_toggle.set_sensitive(False)
+        self.profile_row.set_sensitive(False)
 
         def worker():
             try:

@@ -32,10 +32,22 @@ class ProfileTests(unittest.TestCase):
         self.calls = []
         self.fail_cpu = False
 
+        ppd_of_sysfs = {
+            'low-power': 'power-saver',
+            'quiet': 'power-saver',
+            'balanced': 'balanced',
+            'performance': 'performance',
+        }
+
         def dispatch(*args):
             self.calls.append(args)
             if args[0] == 'powerprofilesctl':
                 self.assertEqual(args[1], 'set')
+                # Model real power-profiles-daemon: quiet and low-power both
+                # map to power-saver, so requesting the already-active PPD
+                # profile is a no-op that leaves sysfs unchanged.
+                if ppd_of_sysfs.get(self.mode.read_text().strip()) == args[2]:
+                    return
                 self.mode.write_text({'power-saver': 'low-power', 'balanced': 'balanced',
                                       'performance': 'performance'}[args[2]])
                 self.maximum.write_text('92')
@@ -174,6 +186,55 @@ class ProfileTests(unittest.TestCase):
         with patch.object(profiles, 'run', side_effect=fail_every_call), patch('sys.stderr'):
             with self.assertRaisesRegex(PermissionError, 'denied: cpu'):
                 profiles.apply_profile(self.settings['presets']['ac']['balanced'])
+
+    def test_all_pairwise_mode_transitions_including_quiet_to_low_power(self):
+        modes = ('low-power', 'quiet', 'balanced', 'performance')
+        for src in modes:
+            for dst in modes:
+                with self.subTest(src=src, dst=dst):
+                    self.mode.write_text(src)
+                    self.calls.clear()
+                    preset = {'mode': dst, 'turbo': True, 'min': 8, 'max': 65}
+                    profiles.apply_profile(preset)
+                    self.assertEqual(self.mode.read_text().strip(), dst)
+                    self.assertEqual(profiles.cpu_state(), ('0', '8', '65'))
+                    if src == 'quiet' and dst == 'low-power':
+                        self.assertIn(('powerprofilesctl', 'set', 'power-saver'), self.calls)
+                        self.assertIn(
+                            ('pkexec', '--disable-internal-agent', profiles.HELPER, 'profile', 'low-power'),
+                            self.calls,
+                        )
+                    elif src == 'performance' and dst == 'quiet':
+                        self.assertIn(('powerprofilesctl', 'set', 'power-saver'), self.calls)
+                        self.assertIn(
+                            ('pkexec', '--disable-internal-agent', profiles.HELPER, 'profile', 'quiet'),
+                            self.calls,
+                        )
+                    elif src == 'balanced' and dst == 'low-power':
+                        self.assertEqual(
+                            [c for c in self.calls if c[0] == 'powerprofilesctl' or c[3] == 'profile'],
+                            [('powerprofilesctl', 'set', 'power-saver')],
+                        )
+
+        # Direct set_mode also handles quiet -> low-power and rejects unknown/stale modes.
+        self.mode.write_text('quiet')
+        profiles.set_mode('low-power')
+        self.assertEqual(self.mode.read_text().strip(), 'low-power')
+        with self.assertRaises(ValueError):
+            profiles.set_mode('turbo')
+        with patch.object(profiles, 'run', side_effect=lambda *_a: None):
+            self.mode.write_text('quiet')
+            with self.assertRaisesRegex(OSError, 'Profile readback mismatch'):
+                profiles.set_mode('low-power')
+
+    def test_rollback_from_quiet_restores_low_power_despite_ppd_noop(self):
+        self.mode.write_text('low-power')
+        self.fail_cpu = True
+        with patch('sys.stderr'):
+            with self.assertRaises(PermissionError):
+                profiles.apply_profile(self.settings['presets']['ac']['economy'])
+        self.assertEqual(self.mode.read_text().strip(), 'low-power')
+        self.assertEqual(profiles.cpu_state(), ('1', '8', '80'))
 
 
 if __name__ == '__main__':

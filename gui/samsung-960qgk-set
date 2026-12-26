@@ -101,6 +101,8 @@ def main(argv):
         if args[0] not in PROFILES:
             fail(f"unknown profile: {args[0]!r}")
         write("firmware/acpi/platform_profile", args[0])
+        if read("firmware/acpi/platform_profile") != args[0]:
+            fail(f"driver rejected profile: {args[0]!r}")
     elif key == "keyboard-backlight" and len(args) == 1:
         led = "class/leds/samsung-galaxybook::kbd_backlight"
         max_brightness = read(f"{led}/max_brightness")

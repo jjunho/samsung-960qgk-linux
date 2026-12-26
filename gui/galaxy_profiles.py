@@ -5,7 +5,9 @@ samsung-power-profiles.service. Automatically migrates legacy v1 configs
 (single battery/ac dicts) into the v2 six-preset schema in memory.
 """
 
+from contextlib import contextmanager
 from copy import deepcopy
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -17,7 +19,12 @@ SYSFS = Path(os.environ.get("SYSFS_ROOT", "/sys"))
 CONFIG = Path.home() / ".config/samsung-960qgk/power-profiles.json"
 STATUS = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/" + str(os.getuid()))) / "samsung-power-profiles/status"
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
-PPD = {"low-power": "power-saver", "quiet": None, "balanced": "balanced", "performance": "performance"}
+PPD = {
+    "low-power": "power-saver",
+    "quiet": "power-saver",
+    "balanced": "balanced",
+    "performance": "performance",
+}
 
 SOURCES = ("battery", "ac")
 TIERS = ("economy", "balanced", "performance")
@@ -154,14 +161,44 @@ def cpu_state():
 def run(*args):
     if SYSFS != Path("/sys"):
         raise OSError("Refusing real commands with a test sysfs")
-    subprocess.run(args, check=True, stdin=subprocess.DEVNULL, timeout=10)
+    proc = subprocess.run(
+        args, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise OSError(detail or f"{args[0]} failed (exit {proc.returncode})")
+
+
+@contextmanager
+def _profile_lock():
+    lock_path = STATUS.parent / "apply.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="ascii") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def change_mode(mode):
-    if PPD[mode] is None:
+    if mode not in PPD:
+        raise ValueError(f"Unknown platform profile: {mode}")
+    mode_file = SYSFS / "firmware/acpi/platform_profile"
+    run("powerprofilesctl", "set", PPD[mode])
+    # power-profiles-daemon exposes only 3 profiles (both "quiet" and
+    # "low-power" share "power-saver"), so switching between them via
+    # powerprofilesctl can leave sysfs on the other profile. Align PPD/EPP
+    # first, then write the exact EC profile directly whenever sysfs differs.
+    if mode_file.read_text().strip() != mode:
         run("pkexec", "--disable-internal-agent", HELPER, "profile", mode)
-    else:
-        run("powerprofilesctl", "set", PPD[mode])
+    if mode_file.read_text().strip() != mode:
+        raise OSError("Profile readback mismatch")
+
+
+def set_mode(mode):
+    with _profile_lock():
+        change_mode(mode)
 
 
 def change_cpu(target):
@@ -171,27 +208,28 @@ def change_cpu(target):
 
 
 def apply_profile(profile):
-    mode_file = SYSFS / "firmware/acpi/platform_profile"
-    original = mode_file.read_text().strip()
-    if original not in PPD:
-        raise OSError("Unknown platform profile")
-    before = cpu_state()
-    target = (str(int(not profile["turbo"])), str(profile["min"]), str(profile["max"]))
-    try:
-        # The platform driver may adjust the CPU limits when changing mode.
-        if original != profile["mode"]:
-            change_mode(profile["mode"])
-        change_cpu(target)
-        if mode_file.read_text().strip() != profile["mode"] or cpu_state() != target:
-            raise OSError("Profile readback mismatch")
-    except (OSError, subprocess.SubprocessError):
+    with _profile_lock():
+        mode_file = SYSFS / "firmware/acpi/platform_profile"
+        original = mode_file.read_text().strip()
+        if original not in PPD:
+            raise OSError("Unknown platform profile")
+        before = cpu_state()
+        target = (str(int(not profile["turbo"])), str(profile["min"]), str(profile["max"]))
         try:
-            if mode_file.read_text().strip() != original:
-                change_mode(original)
-            change_cpu(before)
-        except (OSError, subprocess.SubprocessError) as rollback_exc:
-            print(f"rollback: {rollback_exc}", file=sys.stderr, flush=True)
-        raise
+            # The platform driver may adjust the CPU limits when changing mode.
+            if original != profile["mode"]:
+                change_mode(profile["mode"])
+            change_cpu(target)
+            if mode_file.read_text().strip() != profile["mode"] or cpu_state() != target:
+                raise OSError("Profile readback mismatch")
+        except (OSError, subprocess.SubprocessError):
+            try:
+                if mode_file.read_text().strip() != original:
+                    change_mode(original)
+                change_cpu(before)
+            except (OSError, subprocess.SubprocessError) as rollback_exc:
+                print(f"rollback: {rollback_exc}", file=sys.stderr, flush=True)
+            raise
 
 
 class Monitor:
@@ -202,6 +240,7 @@ class Monitor:
 
     def report(self, message):
         if self.status != message:
+            STATUS.parent.mkdir(parents=True, exist_ok=True)
             STATUS.write_text(message, encoding="ascii")
             self.status = message
 

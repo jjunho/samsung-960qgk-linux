@@ -281,8 +281,17 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(args[:3], ['pkexec', gui['HELPER'], 'cpu'])
             return run([str(HELPER), *args[2:]], **kwargs)
 
+        ppd_of_sysfs = {
+            'low-power': 'power-saver',
+            'quiet': 'power-saver',
+            'balanced': 'balanced',
+            'performance': 'performance',
+        }
+
         def fake_profile_run(*args):
             if args[0] == 'powerprofilesctl':
+                if ppd_of_sysfs.get(profile.read_text().strip()) == args[2]:
+                    return
                 profile.write_text({'power-saver': 'low-power', 'balanced': 'balanced',
                                     'performance': 'performance'}[args[2]])
             else:
@@ -375,6 +384,14 @@ class CpuTests(unittest.TestCase):
             self.assertEqual(gui['read_cpu_settings'](), (0, 8, 55))
             self.assertTrue(w.tier_toggle.has_css_class('tier-economy'))
             self.assertTrue(w.source_pill.has_css_class('source-battery'))
+
+            # Manual EC selector: quiet -> low-power succeeds despite PPD power-saver collision
+            w.profile_row.set_selected(1)  # quiet
+            wait_while(lambda: w._profile_busy)
+            self.assertEqual(profile.read_text().strip(), 'quiet')
+            w.profile_row.set_selected(0)  # low-power
+            wait_while(lambda: w._profile_busy)
+            self.assertEqual(profile.read_text().strip(), 'low-power')
 
             # Automatic AC/battery switching controls
             self.assertFalse(w.automatic.get_active())

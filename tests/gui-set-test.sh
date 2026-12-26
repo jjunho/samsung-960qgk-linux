@@ -81,4 +81,40 @@ assert_fails "$SET" cpu 0 8 100 1 15 80
 assert_eq "$(<"$PSTATE/no_turbo")" 0 "missing controls prevent partial changes"
 test ! -e "$PSTATE/max_perf_pct"
 
+# Exercise samsung-mode against a stub powerprofilesctl that models real PPD
+# behavior (quiet and low-power both map to power-saver, so power-saver is a
+# no-op while quiet is active).
+STUB="$tmp/bin"
+mkdir -p "$STUB"
+cat >"$STUB/powerprofilesctl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+prof="$SYSFS_ROOT/firmware/acpi/platform_profile"
+cur=$(cat "$prof")
+case "$cur" in
+  low-power|quiet) cur_ppd=power-saver ;;
+  *) cur_ppd=$cur ;;
+esac
+if [ "$1" = get ]; then
+  echo "$cur_ppd"
+elif [ "$1" = set ]; then
+  [ "$cur_ppd" = "$2" ] && exit 0
+  case "$2" in
+    power-saver) echo low-power >"$prof" ;;
+    balanced|performance) echo "$2" >"$prof" ;;
+    *) exit 1 ;;
+  esac
+fi
+EOF
+chmod +x "$STUB/powerprofilesctl"
+MODE="$ROOT/scripts/samsung-mode"
+PATH="$STUB:$PATH" "$MODE" quiet
+assert_eq "$(cat "$tmp/firmware/acpi/platform_profile")" quiet "samsung-mode quiet"
+PATH="$STUB:$PATH" "$MODE" low-power
+assert_eq "$(cat "$tmp/firmware/acpi/platform_profile")" low-power "samsung-mode quiet -> low-power"
+PATH="$STUB:$PATH" "$MODE" balanced
+assert_eq "$(cat "$tmp/firmware/acpi/platform_profile")" balanced "samsung-mode balanced"
+PATH="$STUB:$PATH" "$MODE" performance
+assert_eq "$(cat "$tmp/firmware/acpi/platform_profile")" performance "samsung-mode performance"
+
 echo "gui-set tests passed"

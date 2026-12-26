@@ -7,7 +7,8 @@
 # "quiet" has no ppd mapping and needs a direct sysfs write.
 set -euo pipefail
 
-PROFILE=/sys/firmware/acpi/platform_profile
+SYSFS=${SYSFS_ROOT:-/sys}
+PROFILE="$SYSFS/firmware/acpi/platform_profile"
 
 usage() {
 	cat <<'EOF'
@@ -30,20 +31,35 @@ write_profile() {
 	else
 		pkexec sh -c "printf '%s\\n' '$value' >'$PROFILE'"
 	fi
+	if [ "$(cat "$PROFILE")" != "$value" ]; then
+		echo "samsung-mode: profile readback mismatch (expected $value)" >&2
+		exit 1
+	fi
+}
+
+# power-profiles-daemon collapses both "quiet" and "low-power" into
+# "power-saver", so switching quiet -> low-power via powerprofilesctl can be a
+# no-op. Keep PPD aligned first, then write the exact EC profile if needed.
+set_ppd_profile() {
+	local ppd=$1 target=$2
+	powerprofilesctl set "$ppd"
+	if [ "$(cat "$PROFILE")" != "$target" ]; then
+		write_profile "$target"
+	fi
 }
 
 case "${1:-status}" in
 silent | low-power)
-	powerprofilesctl set power-saver
+	set_ppd_profile power-saver low-power
 	;;
 quiet)
-	write_profile quiet
+	set_ppd_profile power-saver quiet
 	;;
 balanced)
-	powerprofilesctl set balanced
+	set_ppd_profile balanced balanced
 	;;
 performance | max)
-	powerprofilesctl set performance
+	set_ppd_profile performance performance
 	;;
 status)
 	printf 'platform_profile = %s\n' "$(cat "$PROFILE")"
