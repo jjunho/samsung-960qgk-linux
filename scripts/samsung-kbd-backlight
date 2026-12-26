@@ -8,14 +8,26 @@ Replicates the two keyboard backlight options of Samsung Settings on Windows:
 
 The LED is /sys/class/leds/samsung-galaxybook::kbd_backlight (0-3); writes go
 through the root-owned helper /usr/local/libexec/samsung-960qgk-set.
-User idle time comes from org.gnome.Mutter.IdleMonitor, the ambient light from
-the IIO `als` device. SYSFS_ROOT, KBD_CONFIG, KBD_STATE_FILE, KBD_IDLE_MS and
-KBD_LUX exist for the test suite.
+
+Reading ``brightness`` on ``samsung-galaxybook`` invokes an ACPI SCAI/SABI BIOS
+call that triggers a broadcast SMI across every CPU core, so the daemon must
+never poll ``brightness``. Instead it reads ``brightness`` once at startup (and
+on SIGUSR1 after external GUI writes), then reacts to events:
+
+  * POLLPRI on ``brightness_hw_changed`` (kernel RAM cache, 0 SMIs) for Fn+F9;
+  * UPower ``BrightnessChanged`` on the system D-Bus;
+  * ``org.gnome.Mutter.IdleMonitor`` idle/active watches (0 polling);
+  * IIO ``als`` sensor timer only when ``als = 1`` (0 SMIs).
+
+SYSFS_ROOT, KBD_CONFIG, KBD_STATE_FILE, KBD_IDLE_MS and KBD_LUX exist for the
+test suite.
 """
 
 import argparse
+import errno
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -24,6 +36,7 @@ SYSFS = os.environ.get("SYSFS_ROOT", "/sys")
 LED = "class/leds/samsung-galaxybook::kbd_backlight"
 HELPER = "/usr/local/libexec/samsung-960qgk-set"
 RETRY_BACKOFF_S = 15.0
+ALS_POLL_S = 3
 
 _ALS_REL = None
 _DBUS_STATE = None
@@ -154,7 +167,7 @@ def get_idle_ms():
 
             bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             _DBUS_STATE = (bus, Gio, GLib, GLib.VariantType.new("(t)"))
-        bus, Gio, _GLib, reply_type = _DBUS_STATE
+        bus, _Gio, _GLib, reply_type = _DBUS_STATE
         reply = bus.call_sync(
             "org.gnome.Mutter.IdleMonitor",
             "/org/gnome/Mutter/IdleMonitor/Core",
@@ -162,7 +175,7 @@ def get_idle_ms():
             "GetIdletime",
             None,
             reply_type,
-            Gio.DBusCallFlags.NONE,
+            0,
             1000,
             None,
         )
@@ -206,9 +219,23 @@ def write_brightness(value):
     return True
 
 
-def step(state, config, dry_run=False, retry=None, now=None):
-    """Advance the state machine by one tick; returns a message or None."""
-    brightness = read_number(f"{LED}/brightness")
+def step(
+    state,
+    config,
+    dry_run=False,
+    retry=None,
+    now=None,
+    brightness=None,
+    idle_ms=None,
+    max_brightness=None,
+):
+    """Advance the state machine by one event; returns a log message or None.
+
+    When ``brightness`` is supplied by an event-driven caller, sysfs
+    ``brightness`` is not read (avoiding ACPI/SMM SMIs on samsung-galaxybook).
+    """
+    if brightness is None:
+        brightness = read_number(f"{LED}/brightness")
     if brightness is None:
         return None
 
@@ -223,7 +250,8 @@ def step(state, config, dry_run=False, retry=None, now=None):
         if retry is not None:
             retry.clear()
 
-    idle_ms = get_idle_ms()
+    if idle_ms is None:
+        idle_ms = get_idle_ms()
     idle_due = config["idle_timeout_s"] > 0 and idle_ms >= config["idle_timeout_s"] * 1000
 
     lux = read_lux() if config["als"] else None
@@ -249,7 +277,8 @@ def step(state, config, dry_run=False, retry=None, now=None):
         and state["last_nonzero"] > 0
         and not want_off
     ):
-        max_brightness = read_number(f"{LED}/max_brightness") or 3
+        if max_brightness is None:
+            max_brightness = read_number(f"{LED}/max_brightness") or 3
         target = min(state["last_nonzero"], max_brightness)
 
     if target is None:
@@ -277,6 +306,262 @@ def step(state, config, dry_run=False, retry=None, now=None):
     state["auto_off"] = False
     state["seen"] = target
     return f"on ({target})"
+
+
+def _read_hw_changed_fd(fd):
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        raw = os.read(fd, 32).decode("ascii", errors="ignore").strip()
+    except OSError as exc:
+        if exc.errno == errno.ENODATA:
+            return None
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def run_daemon(config, state, dry_run=False):
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    loop = GLib.MainLoop()
+    retry = {}
+    retry_source = [None]
+    max_brightness = read_number(f"{LED}/max_brightness") or 3
+    current_brightness = [read_number(f"{LED}/brightness")]
+    is_idle = [False]
+    idle_watch_id = [None]
+    active_watch_id = [None]
+    session_bus = [None]
+    timeout_ms = config["idle_timeout_s"] * 1000
+
+    def cancel_retry_timer():
+        if retry_source[0] is not None:
+            GLib.source_remove(retry_source[0])
+            retry_source[0] = None
+
+    def schedule_retry():
+        if retry_source[0] is not None or not retry:
+            return
+        delay = max(1, int(retry["until"] - time.monotonic()) + 1)
+
+        def _on_retry():
+            retry_source[0] = None
+            evaluate()
+            return GLib.SOURCE_REMOVE
+
+        retry_source[0] = GLib.timeout_add_seconds(delay, _on_retry)
+
+    def evaluate(brightness=None, idle_ms=None):
+        if brightness is not None:
+            current_brightness[0] = brightness
+        elif current_brightness[0] is None:
+            current_brightness[0] = read_number(f"{LED}/brightness")
+        if current_brightness[0] is None:
+            return
+        eff_idle = idle_ms if idle_ms is not None else (timeout_ms if is_idle[0] else 0)
+        saved = dict(state)
+        action = step(
+            state,
+            config,
+            dry_run=dry_run,
+            retry=retry,
+            brightness=current_brightness[0],
+            idle_ms=eff_idle,
+            max_brightness=max_brightness,
+        )
+        if state["seen"] is not None:
+            current_brightness[0] = state["seen"]
+        if state != saved and not dry_run:
+            save_state(STATE_PATH, state)
+        if action:
+            print(f"{time.strftime('%H:%M:%S')} {action}", flush=True)
+        if retry:
+            schedule_retry()
+        else:
+            cancel_retry_timer()
+
+    def idle_call(method, params, reply_sig):
+        bus = session_bus[0]
+        if bus is None:
+            return None
+        try:
+            reply = bus.call_sync(
+                "org.gnome.Mutter.IdleMonitor",
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                "org.gnome.Mutter.IdleMonitor",
+                method,
+                params,
+                GLib.VariantType.new(reply_sig) if reply_sig else None,
+                Gio.DBusCallFlags.NONE,
+                1000,
+                None,
+            )
+            return reply.unpack() if reply is not None else None
+        except Exception:
+            return None
+
+    def arm_active_watch():
+        if active_watch_id[0] is not None:
+            return
+        res = idle_call("AddUserActiveWatch", None, "(u)")
+        if res:
+            active_watch_id[0] = res[0]
+
+    def register_idle_watches():
+        idle_watch_id[0] = None
+        active_watch_id[0] = None
+        if timeout_ms <= 0:
+            return
+        res = idle_call("AddIdleWatch", GLib.Variant("(t)", (timeout_ms,)), "(u)")
+        if res:
+            idle_watch_id[0] = res[0]
+        cur_idle = idle_call("GetIdletime", None, "(t)")
+        if cur_idle and cur_idle[0] >= timeout_ms:
+            is_idle[0] = True
+            arm_active_watch()
+            evaluate(idle_ms=cur_idle[0])
+        elif state["auto_off"]:
+            arm_active_watch()
+
+    def on_watch_fired(_conn, _sender, _path, _iface, _signal, params):
+        wid = params.unpack()[0]
+        if wid == idle_watch_id[0]:
+            is_idle[0] = True
+            arm_active_watch()
+            evaluate(idle_ms=timeout_ms)
+        elif wid == active_watch_id[0]:
+            active_watch_id[0] = None
+            is_idle[0] = False
+            evaluate(idle_ms=0)
+
+    def on_idle_owner(_conn, _name, _owner):
+        register_idle_watches()
+
+    def on_idle_vanished(_conn, _name):
+        idle_watch_id[0] = None
+        active_watch_id[0] = None
+
+    # 1. Watch hardware Fn+F9 notifications via kernel brightness_hw_changed (0 SMIs).
+    hw_fd = None
+    hw_path = os.path.join(SYSFS, LED, "brightness_hw_changed")
+    try:
+        hw_fd = os.open(hw_path, os.O_RDONLY | os.O_NONBLOCK)
+        _read_hw_changed_fd(hw_fd)  # clear any stale POLLPRI state
+
+        def on_hw_changed(fd, _cond):
+            val = _read_hw_changed_fd(fd)
+            if val is not None:
+                is_idle[0] = False
+                evaluate(brightness=val, idle_ms=0)
+            return GLib.SOURCE_CONTINUE
+
+        GLib.io_add_watch(hw_fd, GLib.IOCondition.PRI, on_hw_changed)
+    except OSError:
+        hw_fd = None
+
+    # 2. Watch UPower KbdBacklight D-Bus signals (0 SMIs).
+    sys_sub = None
+    sys_bus = None
+    try:
+        sys_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+        def on_upower_changed(_conn, _sender, _path, _iface, _signal, params):
+            val = int(params.unpack()[0])
+            evaluate(brightness=val)
+
+        sys_sub = sys_bus.signal_subscribe(
+            "org.freedesktop.UPower",
+            "org.freedesktop.UPower.KbdBacklight",
+            "BrightnessChanged",
+            "/org/freedesktop/UPower/KbdBacklight",
+            None,
+            Gio.DBusSignalFlags.NONE,
+            on_upower_changed,
+        )
+    except Exception:
+        sys_bus = None
+
+    # 3. Watch GNOME Mutter IdleMonitor (event-driven, 0 polling).
+    watch_sub = None
+    name_watch = None
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        session_bus[0] = bus
+        if timeout_ms > 0:
+            watch_sub = bus.signal_subscribe(
+                "org.gnome.Mutter.IdleMonitor",
+                "org.gnome.Mutter.IdleMonitor",
+                "WatchFired",
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                None,
+                Gio.DBusSignalFlags.NONE,
+                on_watch_fired,
+            )
+            name_watch = Gio.bus_watch_name_on_connection(
+                bus,
+                "org.gnome.Mutter.IdleMonitor",
+                Gio.BusNameWatcherFlags.NONE,
+                on_idle_owner,
+                on_idle_vanished,
+            )
+    except Exception:
+        session_bus[0] = None
+
+    # 4. SIGUSR1 forces one explicit sysfs read (sent by the GUI after manual changes).
+    def on_resync():
+        val = read_number(f"{LED}/brightness")
+        if val is not None:
+            is_idle[0] = False
+            evaluate(brightness=val, idle_ms=0)
+        return GLib.SOURCE_CONTINUE
+
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+
+        def add_unix_signal(sig, cb):
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, cb)
+    except (ValueError, ImportError):
+        def add_unix_signal(sig, cb):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, cb)
+
+    add_unix_signal(signal.SIGUSR1, on_resync)
+    add_unix_signal(signal.SIGTERM, lambda: (loop.quit(), GLib.SOURCE_REMOVE)[1])
+    add_unix_signal(signal.SIGINT, lambda: (loop.quit(), GLib.SOURCE_REMOVE)[1])
+
+    # 5. ALS check only when enabled (reading IIO ALS causes 0 SMIs and never reads LED/brightness).
+    if config["als"]:
+        def on_als_tick():
+            evaluate()
+            return GLib.SOURCE_CONTINUE
+
+        GLib.timeout_add_seconds(ALS_POLL_S, on_als_tick)
+
+    # Initial reconciliation with the single startup brightness read.
+    evaluate(idle_ms=get_idle_ms() if timeout_ms > 0 else 0)
+
+    try:
+        loop.run()
+    finally:
+        cancel_retry_timer()
+        if session_bus[0] is not None:
+            for wid in (idle_watch_id[0], active_watch_id[0]):
+                if wid is not None:
+                    idle_call("RemoveWatch", GLib.Variant("(u)", (wid,)), None)
+            if watch_sub is not None:
+                session_bus[0].signal_unsubscribe(watch_sub)
+        if name_watch is not None:
+            Gio.bus_unwatch_name(name_watch)
+        if sys_bus is not None and sys_sub is not None:
+            sys_bus.signal_unsubscribe(sys_sub)
+        if hw_fd is not None:
+            os.close(hw_fd)
 
 
 def print_status(config, state):
@@ -318,15 +603,7 @@ def main():
         parser.print_help()
         sys.exit(2)
 
-    retry = {}
-    while True:
-        saved = dict(state)
-        action = step(state, config, args.dry_run, retry=retry)
-        if state != saved and not args.dry_run:
-            save_state(STATE_PATH, state)
-        if action:
-            print(f"{time.strftime('%H:%M:%S')} {action}", flush=True)
-        time.sleep(1)
+    run_daemon(config, state, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

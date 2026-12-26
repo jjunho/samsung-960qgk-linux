@@ -78,6 +78,32 @@ assert mod["step"](state, config, retry=retry, now=11.0) is None
 assert len(calls) == 1, "expected backoff to suppress immediate retry"
 assert mod["step"](state, config, retry=retry, now=26.0) is None
 assert len(calls) == 2, "expected retry after backoff expires"
+
+# Event-driven path: when brightness and idle_ms are supplied, step() must
+# never touch sysfs LED/brightness (which triggers broadcast SMIs on 960QGK).
+reads = []
+orig_read_number = mod["read_number"]
+def spy_read_number(rel, cast=int):
+    reads.append(rel)
+    return orig_read_number(rel, cast)
+
+mod["step"].__globals__["read_number"] = spy_read_number
+written = []
+mod["step"].__globals__["write_brightness"] = lambda v: (written.append(v), True)[1]
+state = {"seen": 0, "last_nonzero": 0, "auto_off": False, "als_off": False}
+config = dict(mod["DEFAULTS"], idle_timeout_s=60, als=0)
+# Idle while manually off -> no brightness read, no write
+assert mod["step"](state, config, brightness=0, idle_ms=65000, max_brightness=3) is None
+# Hardware Fn+F9 turns backlight to 2 -> updates state with 0 brightness reads
+assert mod["step"](state, config, brightness=2, idle_ms=0, max_brightness=3) is None
+assert state["last_nonzero"] == 2 and not state["auto_off"]
+# Idle watch fires -> writes 0, still 0 brightness reads
+assert mod["step"](state, config, brightness=2, idle_ms=60000, max_brightness=3) is not None
+assert written == [0] and state["auto_off"]
+# User active watch fires -> restores 2, still 0 brightness reads
+assert mod["step"](state, config, brightness=0, idle_ms=0, max_brightness=3) is not None
+assert written == [0, 2] and not state["auto_off"]
+assert not any(r.endswith("/brightness") for r in reads), f"unexpected SMI-inducing reads: {reads}"
 PY
 
 echo "kbd-backlight tests passed"
