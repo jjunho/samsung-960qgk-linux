@@ -15,7 +15,11 @@ export DEBIAN_FRONTEND=noninteractive
 timeout 90s apt-get update -qq
 timeout 300s apt-get install -y --no-install-recommends python3 python3-gi gir1.2-gtk-4.0 \
 	gir1.2-adw-1 pkexec polkitd power-profiles-daemon systemd kmod desktop-file-utils \
-	xvfb xauth dbus-x11 >/tmp/packages.log || { tail -30 /tmp/packages.log; exit 1; }
+	gettext xvfb xauth dbus-x11 >/tmp/packages.log || { tail -30 /tmp/packages.log; exit 1; }
+
+for f in po/*.po; do
+	msgfmt --check -o /dev/null "$f"
+done
 
 # Docker has no booted systemd or physical laptop. Record unit operations by UID.
 export SYSFS_ROOT=/tmp/sysfs

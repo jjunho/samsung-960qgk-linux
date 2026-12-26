@@ -250,22 +250,20 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 ## Checks
 
 ```bash
-./tests/thermal-guard-test.sh   # governor against a fake sysfs tree
-./tests/gui-set-test.sh         # privileged sysfs writer and samsung-mode against a fake tree
-./tests/kbd-backlight-test.sh   # keyboard backlight automation against a fake tree
-python3 -B tests/test_profiles.py -v
-python3 -B tests/test_i18n.py -v
-python3 -B tests/test_cpu.py -v
-python3 -B tests/test_acpi_patch.py -v
-./tests/ubuntu-test.sh          # disposable Ubuntu 26.04 container (requires Docker)
+./tests/check-all.sh            # shellcheck, py_compile, shell and Python regression tests
+./tests/check-all.sh --docker   # same checks plus the disposable Ubuntu 26.04 container test
 ./verify.sh                     # read-only checks on the installed laptop
 ```
 
-GitHub Actions runs ShellCheck, Python compilation and the regression tests.
-The Ubuntu job uses the distribution packages, no vendor data, a simulated
-sysfs tree and a stand-in for systemd. It tests installation, reinstallation,
-settings preservation, the GTK window under Xvfb, and removal. It does not
-emulate physical sensors or confirm real GNOME login or polkit authorization.
+`./tests/check-all.sh --docker` runs ShellCheck, `msgfmt --check`, Python
+compilation, all regression tests, and the disposable Ubuntu 26.04 container
+suite (`tests/ubuntu-test.sh`). Optional host tools (`shellcheck`, `gettext`
+for `msgfmt`, and `docker` for `--docker`) are skipped automatically if absent
+— `msgfmt --check` also runs inside the Ubuntu container. The container uses
+distribution packages, no vendor data, a simulated sysfs tree and a stand-in
+for systemd to test installation, reinstallation, settings preservation, the
+GTK window under Xvfb, and removal. It does not emulate physical sensors or
+confirm real GNOME login or polkit authorization.
 
 Run `./verify.sh` as your desktop user to check the board, power limits,
 governor, CLI, helper, desktop files and user services. It also flags a
