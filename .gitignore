@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+acpi/out/
 
 # machine-specific vendor data, recreated with scripts/extract-windows.sh
 vendor/samsung/icc/*.icm

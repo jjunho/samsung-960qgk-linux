@@ -20,14 +20,33 @@ and reverse-engineering notes in `docs/` are reference material, not setup steps
 | `gui/samsung-960qgk-settings` | GTK4/libadwaita window for battery readings, charge limits, energy profiles, manual CPU controls, keyboard lighting and system settings | working |
 | `gui/galaxy_profiles.py` | Optional switching between saved AC and battery settings, with readback and rollback on failure | working |
 | `scripts/samsung-kbd-backlight` | keyboard backlight automation: idle timeout off (30 s-10 min) and ambient-light (ALS) off, like Samsung Settings (`docs/keyboard-backlight.md`) | working |
+| `acpi/` | optional, non-destructive ACPI DSDT + SSDT override fixing `FAN0._FST` (restores `fan1_input` RPM) and `IETM`/DPTF boot errors (`acpi/README.md`) | working |
 | `easyeffects/output/` | EasyEffects 8 presets derived from the Windows `144DC892` Dolby DAX3 tuning (`Dynamic`, `Music`, `Warm Bass`) | working |
 | `scripts/extract-windows.sh` + `scripts/extract-dtt.py` | extract the Samsung ICC profiles, panel ColorEngine configs, DAX3/APO audio tuning, Samsung Update catalog and the Intel DTT DataVault from this unit's own Windows partition | reference |
 | `docs/` | hardware inventory, control matrix, measurements and RE findings | reference |
 
-Audio and camera already work through upstream kernels plus the community
-DKMS packages this machine needs; see [docs/audio.md](docs/audio.md).
+## Complete setup on a fresh NT960QGK
 
-## Quick start (fresh distribution)
+Use this repository as the main checklist for a Samsung Galaxy Book4 Pro 360
+(`NT960QGK`) on Linux. Third-party kernel drivers are kept in their upstream
+repositories so they stay up to date with new kernels.
+
+### 1. Kernel drivers (third-party / upstream)
+
+1. **Platform driver (`samsung-galaxybook`)**: already built into Linux 6.15+
+   (including Ubuntu 26.04). On older kernels, install
+   [joshuagrisham/samsung-galaxybook-extras](https://github.com/joshuagrisham/samsung-galaxybook-extras).
+2. **Internal speakers, microphone and webcam (DKMS)**: install the Book4
+   (Meteor Lake) fixes from
+   [Andycodeman/samsung-galaxy-book-linux-fixes](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes):
+   - **Speakers (4× MAX98390)**: [`speaker-fix/`](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes/tree/main/speaker-fix)
+   - **Internal microphone (SOF DMIC)**: [`mic-fix/`](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes/tree/main/mic-fix)
+   - **Webcam (IPU6 + OV02C10 + camera-relay)**: [`webcam-fix-libcamera/`](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes/tree/main/webcam-fix-libcamera)
+
+These drivers are independent of the settings app and thermal governor below,
+so you can install them before or after step 2.
+
+### 2. Core setup (thermal governor, Galaxy Book GUI, keyboard & audio presets)
 
 Use Ubuntu 26.04 Desktop with GNOME, systemd and the `samsung-galaxybook`
 kernel driver. Run these commands from your normal desktop session, not a
@@ -56,16 +75,34 @@ repeat the two install commands and `./verify.sh`. This preserves your
 keyboard and power settings. The installer replaces the bundled EasyEffects
 preset files, so save any edits under different names.
 
+### 3. Optional ACPI override (fan RPM readout & clean DPTF boot)
+
+Stock `NT960QGK` firmware (`SECCSD` / `LH43STAR`) ships with three ACPI bugs
+that break `fan1_input` (`Input/output error`) and emit `IETM`/`_FST` errors
+at boot. The opt-in override under [`acpi/`](acpi/README.md) fixes them without
+touching the BIOS or your default boot entry:
+
+```bash
+sudo apt install acpica-tools cpio
+./acpi/install.sh
+```
+
+Reboot into the separate **`Ubuntu (TESTE - correcao ACPI ventoinha)`** GRUB
+entry, confirm with `./acpi/scripts/verify.sh`, and then optionally promote it
+to your default boot path (so it survives future kernel updates) with
+`sudo ./acpi/scripts/04-install-default.sh`. See [`acpi/README.md`](acpi/README.md)
+for details and rollback.
+
 ### Optional desktop integrations
 
 Samsung colour profiles are local files. If absent, the installer skips them.
 To add them later, install `colord`, supply your own [vendor data](#vendor-data)
 and run `./scripts/install-icc.sh` as the desktop user.
 
-For audio processing, install `easyeffects` and `pulseaudio-utils` (`pactl`).
-The speaker and camera fixes for this unit are documented separately in
-[the community DKMS project](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes).
-They are not prerequisites for opening the settings app.
+For audio EQ/loudness on top of the `max98390-hda` speaker driver, install
+`easyeffects` and `pulseaudio-utils` (`pactl`). The bundled EasyEffects 8
+presets are copied automatically by `./scripts/install-user.sh`; see
+[docs/audio.md](docs/audio.md) for autoload setup.
 
 EasyEffects 8 already sends every output stream to its virtual sink
 ("Process all outputs", enabled by default in Preferences). The default sink
@@ -191,6 +228,7 @@ in GNOME Settings -> Color. See [docs/display-color.md](docs/display-color.md).
 ./tests/gui-set-test.sh         # privileged sysfs writer against a fake tree
 ./tests/kbd-backlight-test.sh   # keyboard backlight automation against a fake tree
 python3 -B tests/test_profiles.py -v
+python3 -B tests/test_acpi_patch.py -v
 ./tests/ubuntu-test.sh          # disposable Ubuntu 26.04 container (requires Docker)
 ./verify.sh                     # read-only checks on the installed laptop
 ```

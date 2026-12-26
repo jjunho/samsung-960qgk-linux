@@ -1,0 +1,46 @@
+--- a/dsdt.dsl	(original SECCSD / LH43STAR firmware)
++++ b/dsdt.dsl	(patched — verified on NT960QGK-KC71G)
+@@ -18,7 +18,7 @@
+  * Disassembly of dsdt.aml
+  */
+-DefinitionBlock ("", "DSDT", 2, "SECCSD", "LH43STAR", 0x01072009)
++DefinitionBlock ("", "DSDT", 2, "SECCSD", "LH43STAR", 0x0107200A)
++// OEM Revision bumped by 1 so Linux's acpi_table_initrd_override() accepts it.
+@@ -77738,15 +77738,18 @@
+                 Local0 = ^^H_EC.FANS /* \_SB_.PC00.LPCB.H_EC.FANS */
+                 Switch (ToInteger (Local0))
+                 {
+                     Case (One)  { Local0 = One }
+                     Case (0x02) { Local0 = 0x02 }
+                     Case (0x03) { Local0 = 0x03 }
+                     Case (0x04) { Local0 = 0x03 }
+                     Case (0x05) { Local0 = 0x04 }
++                    Default
++                    {
++                        Local0 = Zero
++                    }
+                 }
+
+                 SFST [One] = Local0
+                 If ((Local0 == Zero))
+                 {
+                     SFST [0x02] = Local0
+                 }
+                 Else
+                 {
+                     Local0--
+-                    Local1 = FANT [Local0]
++                    Switch (ToInteger (Local0))
++                    {
++                        Case (Zero)  { Local1 = 0x0DAC }
++                        Case (One)   { Local1 = 0x0EE2 }
++                        Case (0x02)  { Local1 = 0x1144 }
++                        Case (0x03)  { Local1 = 0x127A }
++                    }
+                     Local1 += 0x0A
+                     SFST [0x02] = Local1
+                 }
+
+Note: line numbers vary by iasl version and BIOS revision. Do not apply with
+`patch` directly; run `./acpi/scripts/02-build-override.sh`, which locates the
+FAN0._FST method by pattern via `acpi/scripts/patch_fst.py`.

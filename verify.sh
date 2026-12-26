@@ -95,7 +95,13 @@ for z in "$SYSFS"/class/thermal/thermal_zone*/; do
 	case "$t" in SNS1 | SNS2 | SNS3 | TCPU | x86_pkg_temp) printf '%-12s %s C\n' "$t" "$(( $(cat "$z/temp" 2>/dev/null || echo 0) / 1000 ))" ;; esac
 done
 for h in "$SYSFS"/class/hwmon/hwmon*; do
-	[ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ] && printf 'fan          %s RPM\n' "$(cat "$h/fan1_input" 2>/dev/null)"
+	if [ "$(cat "$h/name" 2>/dev/null)" = acpi_fan ]; then
+		if rpm=$(cat "$h/fan1_input" 2>/dev/null) && [ -n "$rpm" ]; then
+			printf 'fan          %s RPM\n' "$rpm"
+		else
+			echo "fan          unreadable (optional ACPI fix: ./acpi/install.sh)"
+		fi
+	fi
 done
 
 echo "== audio"
